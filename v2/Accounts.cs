@@ -1,0 +1,22 @@
+using System.Text.Json;
+namespace ConsoleLauncher;
+public static class Accounts{
+ sealed class State{public bool Steam{get;set;}public DateTime SteamWhen{get;set;}public int SteamCount{get;set;}}
+ static string FilePath=>Path.Combine(Library.Root,"accounts.json");
+ public static event Action? SteamRequested;
+ public static void RequestSteam()=>SteamRequested?.Invoke();
+ static State Read(){
+  try{if(File.Exists(FilePath))return JsonSerializer.Deserialize<State>(File.ReadAllText(FilePath))??new State();}catch{}
+  return new State();
+ }
+ public static (bool Linked,DateTime When,int Count) SteamStatus(){
+  var state=Read();
+  return (state.Steam,state.SteamWhen,state.SteamCount);
+ }
+ public static void MarkSteam(int count){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   File.WriteAllText(FilePath,JsonSerializer.Serialize(new State{Steam=true,SteamWhen=DateTime.Now,SteamCount=count}));
+  }catch{}
+ }
+}
