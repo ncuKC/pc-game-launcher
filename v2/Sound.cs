@@ -1,4 +1,5 @@
 using System.Media;
+using System.Windows.Controls;
 namespace ConsoleLauncher;
 public static class Sound{
  static readonly Dictionary<string,byte[]> Cache=new();
@@ -52,8 +53,17 @@ public static class Sound{
   "open"=>Make(new[]{520.0,780.0},0.16,0.22),
   _=>Make(new[]{600.0},0.05,0.15)
  };
+ static bool WebOpen(){
+  try{
+   var app=System.Windows.Application.Current;
+   if(app==null||!app.Dispatcher.CheckAccess())return false;
+   var panel=app.MainWindow?.Content as Panel;
+   return panel!=null&&panel.Children.OfType<WebPage>().Any(item=>item.IsOpen);
+  }catch{return false;}
+ }
  public static void Play(string name){
   if(!Enabled)return;
+  if(WebOpen())return;
   try{
    if(!Cache.TryGetValue(name,out var data)){
     data=Build(name);
