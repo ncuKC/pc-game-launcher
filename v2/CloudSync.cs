@@ -1,21 +1,57 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class CloudSync{
+ delegate bool EnumProc(IntPtr window,IntPtr param);
+ [StructLayout(LayoutKind.Sequential)]
+ struct Rect{public int Left,Top,Right,Bottom;}
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
  [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window,int command);
+ [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback,IntPtr param);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+ [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+ [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+ [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr window);
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window,out Rect rect);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,StringBuilder text,int count);
+ [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from,uint to,bool attach);
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ static bool IsSteamProcess(uint pid){
+  try{
+   using var process=Process.GetProcessById((int)pid);
+   return process.ProcessName.StartsWith("steam",StringComparison.OrdinalIgnoreCase);
+  }catch{return false;}
+ }
  static IntPtr SteamWindow(){
   try{
    var window=GetForegroundWindow();
    GetWindowThreadProcessId(window,out var pid);
    if(pid==0||pid==Environment.ProcessId)return IntPtr.Zero;
-   using var process=Process.GetProcessById((int)pid);
-   return process.ProcessName.StartsWith("steam",StringComparison.OrdinalIgnoreCase)?window:IntPtr.Zero;
+   return IsSteamProcess(pid)?window:IntPtr.Zero;
   }catch{return IntPtr.Zero;}
+ }
+ static List<IntPtr> SteamWindows(){
+  var list=new List<IntPtr>();
+  var cache=new Dictionary<uint,bool>();
+  EnumWindows((window,_)=>{
+   try{
+    if(!IsWindowVisible(window))return true;
+    var text=new StringBuilder(256);
+    if(GetWindowText(window,text,256)==0)return true;
+    if(!GetWindowRect(window,out var rect)||rect.Right-rect.Left<240||rect.Bottom-rect.Top<120)return true;
+    GetWindowThreadProcessId(window,out var pid);
+    if(pid==0||pid==Environment.ProcessId)return true;
+    if(!cache.TryGetValue(pid,out var steam)){steam=IsSteamProcess(pid);cache[pid]=steam;}
+    if(steam)list.Add(window);
+   }catch{}
+   return true;
+  },IntPtr.Zero);
+  return list;
  }
  static long RunningApp(){
   try{return Convert.ToInt64(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0));}catch{return 0;}
@@ -25,45 +61,50 @@ public static class CloudSync{
   Key(0x0D,false);
   Key(0x0D,true);
  }
- public static async Task<bool> ConfirmDialog(){
-  var window=IntPtr.Zero;
-  for(int i=0;i<24&&window==IntPtr.Zero;i++){
-   await Task.Delay(400);
-   window=SteamWindow();
+ static void Focus(IntPtr window){
+  try{
+   var foreground=GetForegroundWindow();
+   uint other=GetWindowThreadProcessId(foreground,out _);
+   uint mine=GetCurrentThreadId();
+   Key(0x12,false);
+   Key(0x12,true);
+   if(other!=0&&other!=mine)AttachThreadInput(mine,other,true);
+   ShowWindow(window,9);
+   BringWindowToTop(window);
+   SetForegroundWindow(window);
+   if(other!=0&&other!=mine)AttachThreadInput(mine,other,false);
+  }catch{}
+ }
+ static async Task<int> Dialogs(Func<bool> done,int seconds,int maxPresses){
+  var before=new HashSet<IntPtr>(SteamWindows());
+  int presses=0;
+  for(int i=0;i<seconds*2&&presses<maxPresses;i++){
+   await Task.Delay(500);
+   if(done())break;
+   IntPtr target=IntPtr.Zero;
+   foreach(var window in SteamWindows()){
+    if(!before.Contains(window)){target=window;break;}
+   }
+   if(target==IntPtr.Zero)continue;
+   await Task.Delay(1200);
+   if(done()||!IsWindow(target))continue;
+   Focus(target);
+   await Task.Delay(350);
+   Enter();
+   presses++;
+   await Task.Delay(1200);
   }
-  if(window==IntPtr.Zero)return false;
-  await Task.Delay(1500);
-  if(SteamWindow()==IntPtr.Zero)return false;
-  Enter();
-  return true;
+  return presses;
+ }
+ public static async Task<bool> ConfirmDialog(){
+  return await Dialogs(()=>false,14,2)>0;
  }
  public static async Task<bool> ConfirmLaunch(){
-  for(int i=0;i<30;i++){
-   await Task.Delay(400);
-   if(RunningApp()!=0)return false;
-   if(SteamWindow()==IntPtr.Zero)continue;
-   await Task.Delay(1500);
-   if(RunningApp()!=0)return false;
-   if(SteamWindow()==IntPtr.Zero)continue;
-   Enter();
-   return true;
-  }
-  return false;
+  return await Dialogs(()=>RunningApp()!=0,16,2)>0;
  }
  public static async Task<bool> ConfirmInstall(string id){
   if(SteamUninstall.ManifestExists(id))return true;
-  int presses=0;
-  for(int i=0;i<80&&presses<4;i++){
-   await Task.Delay(500);
-   if(SteamUninstall.ManifestExists(id))return true;
-   if(SteamWindow()==IntPtr.Zero)continue;
-   await Task.Delay(1500);
-   if(SteamUninstall.ManifestExists(id))return true;
-   if(SteamWindow()==IntPtr.Zero)continue;
-   Enter();
-   presses++;
-   await Task.Delay(1500);
-  }
+  await Dialogs(()=>SteamUninstall.ManifestExists(id),40,5);
   return SteamUninstall.ManifestExists(id);
  }
  public static async Task<bool> Force(string id){
