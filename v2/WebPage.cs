@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 namespace ConsoleLauncher;
 public sealed class WebPage:Grid{
- const string ImportUrl="https://steamcommunity.com/my/games?tab=all&xml=1";
+ const string ImportPath="/my/games/?tab=all&xml=1";
  const string Script="""
 (()=>{
  if(window.top!==window||window.__padInit)return;
@@ -49,7 +49,7 @@ public sealed class WebPage:Grid{
 """;
  WebView2? view;
  bool ready,importing;
- int streak,lastCode;
+ int streak,lastCode,attempt;
  DateTime lastAt=DateTime.MinValue;
  readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
  public bool IsOpen{get;private set;}
@@ -70,10 +70,19 @@ public sealed class WebPage:Grid{
    core.CookieManager.AddOrUpdateCookie(cookie);
   }catch{}
  }
+ static string? NextUrl(int step){
+  if(step==1){
+   var id=OwnedGames.LocalId();
+   return id!=null?"https://steamcommunity.com/profiles/"+id+"/games/?tab=all&xml=1":NextUrl(2);
+  }
+  if(step==2)return "https://steamcommunity.com/login/home/?goto="+Uri.EscapeDataString(ImportPath);
+  return null;
+ }
  public void SignIn(){
   if(IsOpen)return;
   importing=true;
-  Open(ImportUrl);
+  attempt=0;
+  Open("https://steamcommunity.com"+ImportPath);
  }
  void Navigated(CoreWebView2 core){
   note.Visibility=Visibility.Collapsed;
@@ -91,10 +100,24 @@ public sealed class WebPage:Grid{
   if(count>0)Accounts.MarkSteam(count);
   Imported?.Invoke(count);
  }
+ void Completed(CoreWebView2 core,bool success){
+  if(!success&&importing){
+   var next=NextUrl(++attempt);
+   if(next!=null){
+    core.Navigate(next);
+    return;
+   }
+   note.Text="Не удалось открыть страницу входа в Steam";
+   note.Visibility=Visibility.Visible;
+   return;
+  }
+  Navigated(core);
+ }
  public async void Open(string url){
   if(IsOpen)return;
   IsOpen=true;
   Visibility=Visibility.Visible;
+  note.Text="Загрузка страницы…";
   note.Visibility=Visibility.Visible;
   try{
    if(view==null){
@@ -114,7 +137,7 @@ public sealed class WebPage:Grid{
      if(text=="close")Close();
      else if(text.StartsWith("G:"))FinishImport(text.Substring(2));
     };
-    core.NavigationCompleted+=(_,_)=>Navigated(core);
+    core.NavigationCompleted+=(_,e)=>Completed(core,e.IsSuccess);
     await core.AddScriptToExecuteOnDocumentCreatedAsync(Script);
     AddCookie(core,"birthtime","631152001");
     AddCookie(core,"lastagecheckage","1-0-1990");

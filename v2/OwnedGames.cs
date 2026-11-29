@@ -29,6 +29,7 @@ public static class OwnedGames{
   }catch{}
   return null;
  }
+ public static string? LocalId()=>SteamId();
  static List<Item> Parse(XDocument doc){
   var list=new List<Item>();
   foreach(var game in doc.Descendants("game")){
