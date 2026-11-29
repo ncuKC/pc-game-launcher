@@ -555,11 +555,11 @@ public sealed class MainWindow:Window{
   if(tab!=1)SelectTab(1);
   popup.Title="Список игр";
   popup.SetItems(new[]{
-   Item(()=>query.Length>0?"Поиск: "+query:"Поиск",_=>{popup.Close();OpenSearch();},"\\ue721"),
-   Item(()=>"Лаунчер: "+StoreNames[source],direction=>{source=(source+Step(direction)+StoreNames.Length)%StoreNames.Length;FillLibrary();},"\\ue7fc"),
-   Item(()=>"Сортировка: "+SortName(),direction=>{sort=(sort+Step(direction)+3)%3;FillLibrary();},"\\ue8cb"),
-   Item(()=>"Порядок: "+(reverse?"обратный":"прямой"),_=>{reverse=!reverse;FillLibrary();},"\\ue70d"),
-   Item(()=>FilterText(),direction=>{filter=(filter+Step(direction)+FilterNames.Length)%FilterNames.Length;keyboard.SetFilter(FilterText());FillLibrary();},"\\ue71c"),
+   Item(()=>query.Length>0?"Поиск: "+query:"Поиск",_=>{popup.Close();OpenSearch();},"\ue721"),
+   Item(()=>"Лаунчер: "+StoreNames[source],direction=>{source=(source+Step(direction)+StoreNames.Length)%StoreNames.Length;FillLibrary();},"\ue7fc"),
+   Item(()=>"Сортировка: "+SortName(),direction=>{sort=(sort+Step(direction)+3)%3;FillLibrary();},"\ue8cb"),
+   Item(()=>"Порядок: "+(reverse?"обратный":"прямой"),_=>{reverse=!reverse;FillLibrary();},"\ue70d"),
+   Item(()=>FilterText(),direction=>{filter=(filter+Step(direction)+FilterNames.Length)%FilterNames.Length;keyboard.SetFilter(FilterText());FillLibrary();},"\ue71c"),
    Item(()=>"Перейти к букве: "+(letters.Count>0?letters[letterIndex]:"-"),direction=>{
     if(letters.Count==0)return;
     if(direction==0){
@@ -567,10 +567,10 @@ public sealed class MainWindow:Window{
      popup.Close();
      if(hit!=null)library.Select(hit.Id);
     }else letterIndex=(letterIndex+direction+letters.Count)%letters.Count;
-   },"\\ue8d2"),
-   Item(()=>"Звуки: "+(Sound.Enabled?"вкл":"выкл"),_=>Sound.Toggle(),"\\ue767"),
-   Item(()=>"Открыть папку «Свои»",_=>{popup.Close();Stores.OpenOwn();},"\\ue8b7"),
-   Item(()=>"Сбросить поиск и фильтр",_=>{query="";filter=0;source=0;sort=1;reverse=false;keyboard.SetFilter(FilterText());FillLibrary();},"\\ue7a7")
+   },"\ue8d2"),
+   Item(()=>"Звуки: "+(Sound.Enabled?"вкл":"выкл"),_=>Sound.Toggle(),"\ue767"),
+   Item(()=>"Открыть папку «Свои»",_=>{popup.Close();Stores.OpenOwn();},"\ue8b7"),
+   Item(()=>"Сбросить поиск и фильтр",_=>{query="";filter=0;source=0;sort=1;reverse=false;keyboard.SetFilter(FilterText());FillLibrary();},"\ue7a7")
   });
   popup.Open();
   Dim(true);
@@ -615,35 +615,35 @@ public sealed class MainWindow:Window{
    items.Add(Item(()=>"Обновить игру",_=>{
     UpdateGame(game);
     popup.Close();
-   },"\\ue896"));
+   },"\ue896"));
   }
   if(game.Store=="Steam"){
    items.Add(Item(()=>"Страница игры в Steam",_=>{
     popup.Close();
     OpenPage(game);
-   },"\\ue774"));
+   },"\ue774"));
    items.Add(Item(()=>"Синхронизировать сохранения",_=>{
     popup.Close();
     ForceCloudSync(game);
-   },"\\ue895"));
+   },"\ue895"));
   }
   items.Add(Item(()=>Favorites.Has(game.Id)?"Убрать из избранного":"В избранное",_=>{
    Favorites.Toggle(game.Id);
    favChanged=true;
    ShowDetailState(game);
-  },"\\ue734"));
+  },"\ue734"));
   if(game.Store=="Steam"&&game.Installed){
    items.Add(Item(()=>"Восстановить файлы (проверка целостности)",_=>{
     SteamDialog("validate",game.Id);
     popup.Close();
-   },"\\ue73e"));
+   },"\ue73e"));
    items.Add(Item(()=>armedUninstall==game.Id?"Удалить игру: нажмите ещё раз":"Удалить игру",_=>{
     if(armedUninstall==game.Id){
      armedUninstall=null;
      SteamDialog("uninstall",game.Id);
      popup.Close();
     }else armedUninstall=game.Id;
-   },"\\ue74d"));
+   },"\ue74d"));
   }
   popup.Title="Действия";
   popup.SetItems(items);
@@ -655,7 +655,7 @@ public sealed class MainWindow:Window{
   int previous=tab;
   tab=index;
   screenName.Text=TabNames[tab];
-  tabDots.Text=string.Join("  ",Enumerable.Range(0,3).Select(i=>i==tab?"\\u25cf":"\\u25cb"));
+  tabDots.Text=string.Join("  ",Enumerable.Range(0,3).Select(i=>i==tab?"\u25cf":"\u25cb"));
   sections.Visibility=tab==0?Visibility.Visible:Visibility.Collapsed;
   library.Visibility=tab==1?Visibility.Visible:Visibility.Collapsed;
   store.Visibility=tab==2?Visibility.Visible:Visibility.Collapsed;
@@ -1017,7 +1017,7 @@ public sealed class MainWindow:Window{
    var info=CloudLog.Status(id);
    if(info==null||info.When==DateTime.MinValue||(DateTime.Now-info.When).TotalMinutes>10)syncToast.Visibility=Visibility.Collapsed;
    else{
-    syncText.Text="\\u2601  "+CloudLog.Describe(info);
+    syncText.Text="\u2601  "+CloudLog.Describe(info);
     syncText.Foreground=Ui.B(CloudLog.Tone(info));
     syncToast.Visibility=Visibility.Visible;
    }
@@ -1030,7 +1030,7 @@ public sealed class MainWindow:Window{
   }
  }
  void Supervise(){
-  var raw=Registry.GetValue(@"HKEY_CURRENT_USER\\Software\\Valve\\Steam","RunningAppID",0);
+  var raw=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0);
   int running=raw is int value?value:0;
   if(watchId!=null){
    if(running.ToString()==watchId){
@@ -1164,7 +1164,7 @@ public sealed class MainWindow:Window{
   if(pad.ComboHeld()){comboTicks++;if(comboTicks>45)Close();}else comboTicks=0;
   if(watchId!=null&&watchSeen&&++fastTicks>=10){
    fastTicks=0;
-   var fastRaw=Registry.GetValue(@"HKEY_CURRENT_USER\\Software\\Valve\\Steam","RunningAppID",0);
+   var fastRaw=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0);
    int fastRunning=fastRaw is int fastValue?fastValue:0;
    if(fastRunning.ToString()!=watchId){
     watchId=null;
