@@ -15,6 +15,7 @@ public sealed class WebPage:Grid{
  [DllImport("xinput1_4.dll",EntryPoint="XInputGetState")]
  static extern uint XInputGetState(uint index,out XState state);
  const string ImportPath="/my/games/?tab=all";
+ const string ApiHost="https://api.steampowered.com/";
  const double Zoom=1.6;
  const double CursorSpeed=1300;
  const double ScrollSpeed=1500;
@@ -100,13 +101,6 @@ public sealed class WebPage:Grid{
    why='ct='+r.status+' li='+(j.logged_in?1:0)+' tk='+(j.token?1:0);
    if(j.token){chrome.webview.postMessage('T:'+JSON.stringify({token:j.token,steamid:j.steamid||''}));return true;}
   }catch(e){why='cterr';}
-  try{
-   const r=await fetch('/pointssummary/ajaxgetasyncconfig',{credentials:'include'});
-   const j=await r.json();
-   const d=j.data||{};
-   why+=' pa='+r.status+' wt='+(d.webapi_token?1:0);
-   if(d.webapi_token){chrome.webview.postMessage('T:'+JSON.stringify({token:d.webapi_token,steamid:d.steamid||''}));return true;}
-  }catch(e){why+=' paerr';}
   return why;
  };
  window.__importScan=async(why)=>{
@@ -124,14 +118,7 @@ public sealed class WebPage:Grid{
    }
    return null;
   };
-  let list=pick(document);
-  if(!list){
-   try{
-    const t=await (await fetch(location.pathname+'?tab=all',{credentials:'include'})).text();
-    why+=' html='+t.length+' rg='+t.indexOf('rgGames')+' q='+t.indexOf('&quot;appid');
-    list=pick(new DOMParser().parseFromString(t,'text/html'));
-   }catch(e){why+=' herr';}
-  }
+  const list=pick(document);
   if(list){
    chrome.webview.postMessage('J:'+JSON.stringify(list.map(g=>({appid:g.appid,name:g.name||''}))));
    return;
@@ -148,6 +135,7 @@ public sealed class WebPage:Grid{
  window.__importRun=true;
  const why=await window.__importToken();
  if(why===true)return;
+ await new Promise(r=>setTimeout(r,9000));
  await window.__importScan(why);
 })();
 """;
@@ -155,7 +143,10 @@ public sealed class WebPage:Grid{
  bool ready,importing,stickActive;
  int streak,lastCode,attempt;
  double sentX,sentY,sentS;
+ string capNote="",apiNote="";
  DateTime lastAt=DateTime.MinValue,sentAt=DateTime.MinValue;
+ readonly List<string> seen=new();
+ readonly HashSet<string> tried=new();
  readonly DispatcherTimer stickTimer=new(){Interval=TimeSpan.FromMilliseconds(20)};
  readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
  public bool IsOpen{get;private set;}
@@ -234,6 +225,10 @@ public sealed class WebPage:Grid{
   if(IsOpen)return;
   importing=true;
   attempt=0;
+  capNote="";
+  apiNote="";
+  seen.Clear();
+  tried.Clear();
   Open("https://steamcommunity.com"+ImportPath);
  }
  async void SignOut(){
@@ -267,7 +262,8 @@ public sealed class WebPage:Grid{
  }
  void ShowFailure(string why){
   importing=false;
-  var body=WebUtility.HtmlEncode(why);
+  var text=why+" | запросы: "+string.Join(", ",seen)+" | "+apiNote+capNote;
+  var body=WebUtility.HtmlEncode(text);
   var html="<html><body style='background:#0b0f15;color:#fff;font:24px Segoe UI,sans-serif;padding:40px'><h2>Не удалось прочитать список игр</h2><p style='color:#9fb3c8;word-break:break-all'>"+body+"</p><p>Нажмите B, чтобы закрыть.</p></body></html>";
   try{view?.CoreWebView2?.NavigateToString(html);}catch{Close();}
  }
@@ -275,8 +271,50 @@ public sealed class WebPage:Grid{
   var (count,reason)=(0,"");
   try{(count,reason)=await OwnedGames.ImportApi(json);}catch(Exception ex){reason=ex.GetType().Name;}
   if(!importing)return;
+  if(count>0){FinishCount(count);return;}
+  apiNote="api="+reason;
+ }
+ async void TryToken(string token){
+  if(!tried.Add(token))return;
+  var (count,reason)=(0,"");
+  try{(count,reason)=await OwnedGames.ImportApi(JsonSerializer.Serialize(new{token,steamid=""}));}catch(Exception ex){reason=ex.GetType().Name;}
+  if(!importing)return;
   if(count>0)FinishCount(count);
-  else Run("window.__importScan&&window.__importScan("+JsonSerializer.Serialize("api="+reason)+")");
+  else capNote+=" cap"+tried.Count+"="+reason;
+ }
+ void OnRequest(object? sender,CoreWebView2WebResourceRequestedEventArgs e){
+  if(!importing)return;
+  try{
+   var uri=e.Request.Uri;
+   var query=uri.IndexOf('?');
+   var path=query>0?uri.Substring(0,query):uri;
+   var shown=path.Replace(ApiHost,"/");
+   if(seen.Count<14&&!seen.Contains(shown))seen.Add(shown);
+   string? token=null;
+   if(query>0){
+    foreach(var part in uri.Substring(query+1).Split('&')){
+     if(part.StartsWith("access_token=")){token=Uri.UnescapeDataString(part.Substring(13));break;}
+    }
+   }
+   if(token==null&&e.Request.Headers.Contains("Authorization")){
+    var header=e.Request.Headers.GetHeader("Authorization")??"";
+    if(header.StartsWith("Bearer "))token=header.Substring(7);
+   }
+   if(!string.IsNullOrEmpty(token))TryToken(token);
+  }catch{}
+ }
+ async void OnResponse(object? sender,CoreWebView2WebResourceResponseReceivedEventArgs e){
+  if(!importing)return;
+  try{
+   if(!e.Request.Uri.StartsWith(ApiHost)||e.Response.StatusCode!=200)return;
+   using var stream=await e.Response.GetContentAsync();
+   if(stream==null)return;
+   using var reader=new StreamReader(stream);
+   var text=await reader.ReadToEndAsync();
+   if(text.Length<200||text[0]!='{'&&text[0]!='[')return;
+   int count=OwnedGames.ImportAny(text);
+   if(count>0&&importing)FinishCount(count);
+  }catch{}
  }
  void Completed(CoreWebView2 core,bool success){
   if(!success&&importing){
@@ -312,6 +350,9 @@ public sealed class WebPage:Grid{
   core.NewWindowRequested+=(_,e)=>{e.Handled=true;core.Navigate(e.Uri);};
   core.WebMessageReceived+=(_,e)=>OnMessage(e.TryGetWebMessageAsString());
   core.NavigationCompleted+=(_,e)=>Completed(core,e.IsSuccess);
+  core.AddWebResourceRequestedFilter(ApiHost+"*",CoreWebView2WebResourceContext.All);
+  core.WebResourceRequested+=OnRequest;
+  core.WebResourceResponseReceived+=OnResponse;
   await core.AddScriptToExecuteOnDocumentCreatedAsync(Script);
   AgeCookies(core);
   view.ZoomFactor=Zoom;

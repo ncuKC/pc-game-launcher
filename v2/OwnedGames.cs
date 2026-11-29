@@ -74,6 +74,29 @@ public static class OwnedGames{
    return Save(list);
   }catch{return 0;}
  }
+ public static int ImportAny(string json){
+  try{
+   using var doc=JsonDocument.Parse(json);
+   List<Item>? best=null;
+   void Walk(JsonElement element){
+    if(element.ValueKind==JsonValueKind.Array){
+     var list=new List<Item>();
+     foreach(var entry in element.EnumerateArray()){
+      if(entry.ValueKind==JsonValueKind.Object&&entry.TryGetProperty("appid",out var appid)&&entry.TryGetProperty("name",out var title)&&title.ValueKind==JsonValueKind.String){
+       var name=title.GetString()??"";
+       if(name.Length>0)list.Add(new Item{Id=appid.ToString(),Name=name});
+      }
+     }
+     if(list.Count>0&&(best==null||list.Count>best.Count))best=list;
+     foreach(var entry in element.EnumerateArray())Walk(entry);
+    }else if(element.ValueKind==JsonValueKind.Object){
+     foreach(var property in element.EnumerateObject())Walk(property.Value);
+    }
+   }
+   Walk(doc.RootElement);
+   return best!=null&&best.Count>=30?Save(best):0;
+  }catch{return 0;}
+ }
  static string? FromToken(string token){
   try{
    var parts=token.Split('.');
