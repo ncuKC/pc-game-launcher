@@ -1,6 +1,6 @@
 using System.Net.NetworkInformation;
 namespace ConsoleLauncher;
-public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed,bool Paused=false);
+public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed);
 public static class Downloads{
  static long lastNet;
  static DateTime lastNetAt=DateTime.MinValue;
@@ -60,11 +60,12 @@ public static class Downloads{
       done=Number(map,"BytesDownloaded");
       flags=Number(map,"StateFlags");
      }catch{continue;}
-     bool paused=(flags&512)!=0;
-     bool active=(flags&4)==0||(flags&(256|1024|1048576|2097152))!=0;
-     if(!active&&!paused)continue;
+     if(flags==4)continue;
+     if(total>0&&done>=total)continue;
+     bool recent=(DateTime.Now-File.GetLastWriteTime(manifest)).TotalMinutes<3;
+     if(!recent&&network<524288)continue;
      int percent=total>0?(int)Math.Clamp(done*100/total,0,99):-1;
-     result.Add(new DownloadInfo(id,name,percent,paused?0:network,paused));
+     result.Add(new DownloadInfo(id,name,percent,network));
     }
    }
   }catch{}
