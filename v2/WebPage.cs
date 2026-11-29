@@ -6,6 +6,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 namespace ConsoleLauncher;
 public sealed class WebPage:Grid{
+ const string ImportUrl="https://steamcommunity.com/my/games?tab=all&xml=1";
  const string Script="""
 (()=>{
  if(window.top!==window||window.__padInit)return;
@@ -47,17 +48,19 @@ public sealed class WebPage:Grid{
 })();
 """;
  WebView2? view;
- bool ready;
+ bool ready,importing;
  int streak,lastCode;
  DateTime lastAt=DateTime.MinValue;
  readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
  public bool IsOpen{get;private set;}
  public event Action? Closed;
  public event Action<string>? Failed;
+ public event Action<int>? Imported;
  public WebPage(){
   Background=Brushes.Black;
   Visibility=Visibility.Collapsed;
   Children.Add(note);
+  Accounts.SteamRequested+=()=>Dispatcher.BeginInvoke(new Action(SignIn));
  }
  static string Hint()=>"Крестовина — курсор   ·   "+Controller.Label("A")+" — клик   ·   "+Controller.Label("LB/RB")+" — прокрутка   ·   "+Controller.Label("B")+" — назад   ·   "+Controller.Label("Y")+" — закрыть";
  static void AddCookie(CoreWebView2 core,string name,string value){
@@ -66,6 +69,27 @@ public sealed class WebPage:Grid{
    cookie.Expires=DateTime.Now.AddYears(1);
    core.CookieManager.AddOrUpdateCookie(cookie);
   }catch{}
+ }
+ public void SignIn(){
+  if(IsOpen)return;
+  importing=true;
+  Open(ImportUrl);
+ }
+ void Navigated(CoreWebView2 core){
+  note.Visibility=Visibility.Collapsed;
+  _=core.ExecuteScriptAsync("window.__setHint&&window.__setHint("+JsonSerializer.Serialize(Hint())+")");
+  if(!importing)return;
+  if(!Uri.TryCreate(core.Source,UriKind.Absolute,out var uri))return;
+  if(uri.Host!="steamcommunity.com"||!uri.AbsolutePath.Contains("/games"))return;
+  _=core.ExecuteScriptAsync("fetch(location.href,{credentials:'include'}).then(r=>r.text()).then(t=>chrome.webview.postMessage('G:'+t)).catch(()=>{})");
+ }
+ void FinishImport(string text){
+  if(!importing||!text.Contains("<gamesList"))return;
+  int count=OwnedGames.ImportXml(text);
+  importing=false;
+  Close();
+  if(count>0)Accounts.MarkSteam(count);
+  Imported?.Invoke(count);
  }
  public async void Open(string url){
   if(IsOpen)return;
@@ -85,11 +109,12 @@ public sealed class WebPage:Grid{
     core.Settings.IsStatusBarEnabled=false;
     core.Settings.IsZoomControlEnabled=false;
     core.NewWindowRequested+=(_,e)=>{e.Handled=true;core.Navigate(e.Uri);};
-    core.WebMessageReceived+=(_,e)=>{if(e.TryGetWebMessageAsString()=="close")Close();};
-    core.NavigationCompleted+=(_,_)=>{
-     note.Visibility=Visibility.Collapsed;
-     _=core.ExecuteScriptAsync("window.__setHint&&window.__setHint("+JsonSerializer.Serialize(Hint())+")");
+    core.WebMessageReceived+=(_,e)=>{
+     var text=e.TryGetWebMessageAsString();
+     if(text=="close")Close();
+     else if(text.StartsWith("G:"))FinishImport(text.Substring(2));
     };
+    core.NavigationCompleted+=(_,_)=>Navigated(core);
     await core.AddScriptToExecuteOnDocumentCreatedAsync(Script);
     AddCookie(core,"birthtime","631152001");
     AddCookie(core,"lastagecheckage","1-0-1990");
@@ -106,6 +131,7 @@ public sealed class WebPage:Grid{
  public void Close(){
   if(!IsOpen)return;
   IsOpen=false;
+  importing=false;
   Visibility=Visibility.Collapsed;
   try{view?.CoreWebView2?.Navigate("about:blank");}catch{}
   Closed?.Invoke();
