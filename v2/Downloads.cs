@@ -1,6 +1,6 @@
 using System.Net.NetworkInformation;
 namespace ConsoleLauncher;
-public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed);
+public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed,bool Paused=false);
 public static class Downloads{
  static long lastNet;
  static DateTime lastNetAt=DateTime.MinValue;
@@ -46,22 +46,25 @@ public static class Downloads{
     foreach(var dir in Directory.GetDirectories(root)){
      var id=Path.GetFileName(dir);
      if(id.Length==0||!id.All(char.IsDigit))continue;
-     string name=id;
-     long total=0,done=0;
      var manifest=Path.Combine(folder,"appmanifest_"+id+".acf");
-     if(File.Exists(manifest)){
-      try{
-       string text;
-       using(var stream=new FileStream(manifest,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
-       using(var reader=new StreamReader(stream))text=reader.ReadToEnd();
-       var map=Fields(text);
-       if(map.TryGetValue("name",out var title)&&title.Length>0)name=title;
-       total=Number(map,"BytesToDownload");
-       done=Number(map,"BytesDownloaded");
-      }catch{}
-     }
+     if(!File.Exists(manifest))continue;
+     string name=id;
+     long total=0,done=0,flags=0;
+     try{
+      string text;
+      using(var stream=new FileStream(manifest,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+      using(var reader=new StreamReader(stream))text=reader.ReadToEnd();
+      var map=Fields(text);
+      if(map.TryGetValue("name",out var title)&&title.Length>0)name=title;
+      total=Number(map,"BytesToDownload");
+      done=Number(map,"BytesDownloaded");
+      flags=Number(map,"StateFlags");
+     }catch{continue;}
+     bool paused=(flags&512)!=0;
+     bool active=(flags&4)==0||(flags&(256|1024|1048576|2097152))!=0;
+     if(!active&&!paused)continue;
      int percent=total>0?(int)Math.Clamp(done*100/total,0,99):-1;
-     result.Add(new DownloadInfo(id,name,percent,network));
+     result.Add(new DownloadInfo(id,name,percent,paused?0:network,paused));
     }
    }
   }catch{}
