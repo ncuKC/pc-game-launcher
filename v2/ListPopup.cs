@@ -114,7 +114,7 @@ public sealed class ListPopup:Border{
  }
  public void Move(int delta){
   if(rows.Count==0)return;
-  index=Math.Clamp(index+delta,0,rows.Count-1);
+  index=((index+delta)%rows.Count+rows.Count)%rows.Count;
   Refresh();
  }
  public void Act(int direction){

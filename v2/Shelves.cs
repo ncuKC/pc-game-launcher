@@ -164,19 +164,15 @@ public sealed class Shelves:Grid{
  }
  public void Move(int dx,int dy){
   if(lines.Count==0)return;
+  int n=lines.Count;
   int r=ri,c=ci;
   if(dy!=0){
-   r=Math.Clamp(ri+dy,0,lines.Count-1);
+   r=((ri+dy)%n+n)%n;
    c=Math.Min(ci,lines[r].Count-1);
   }else{
    c=ci+dx;
-   if(c>=lines[ri].Count){
-    if(ri+1<lines.Count){r=ri+1;c=0;}
-    else c=lines[ri].Count-1;
-   }else if(c<0){
-    if(ri>0){r=ri-1;c=lines[r].Count-1;}
-    else c=0;
-   }
+   if(c>=lines[ri].Count){r=(ri+1)%n;c=0;}
+   else if(c<0){r=(ri-1+n)%n;c=lines[r].Count-1;}
   }
   if(r==ri&&c==ci)return;
   ri=r;ci=c;

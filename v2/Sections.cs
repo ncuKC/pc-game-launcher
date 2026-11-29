@@ -204,7 +204,7 @@ public sealed class Sections:Grid{
  }
  public void Move(int dx){
   if(cards.Count==0)return;
-  int next=Math.Clamp(index+dx,0,cards.Count-1);
+  int next=((index+dx)%cards.Count+cards.Count)%cards.Count;
   if(next==index)return;
   index=next;
   Place();

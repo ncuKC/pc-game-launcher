@@ -179,7 +179,7 @@ public sealed class SideMenu:Border{
  }
  public void Move(int delta){
   if(armed!=null){ResetPower();status.Text="";}
-  index=Math.Clamp(index+delta,0,entries.Count-1);
+  index=((index+delta)%entries.Count+entries.Count)%entries.Count;
   Highlight(false);
  }
  public async void Activate(){
