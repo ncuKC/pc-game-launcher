@@ -5,7 +5,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 namespace ConsoleLauncher;
 public sealed class Shelves:Grid{
- const int Columns=6;
+ const int Columns=5;
  static string Short(string store)=>store switch{"Epic Games"=>"EPIC","Свои"=>"СВОИ",_=>store.ToUpperInvariant()};
  sealed class Tile:Border{
   public Game Game{get;}
@@ -14,10 +14,10 @@ public sealed class Shelves:Grid{
   readonly Image face=new(){Stretch=Stretch.UniformToFill};
   readonly TextBlock label;
   bool loaded;
-  public Tile(Game game){
+  public Tile(Game game,bool big){
    Game=game;
    rest=game.Installed?.85:.5;
-   Width=280;Height=158;Margin=new Thickness(0,21,28,21);
+   Width=big?392:280;Height=big?220:158;Margin=new Thickness(0,21,28,21);
    CornerRadius=new CornerRadius(6);
    BorderThickness=new Thickness(3);BorderBrush=Brushes.Transparent;
    Background=Ui.B("#1A2432");Opacity=rest;
@@ -25,9 +25,9 @@ public sealed class Shelves:Grid{
    var holder=new Grid{ClipToBounds=true};
    Child=holder;
    holder.Children.Add(face);
-   label=new TextBlock{Text=game.Name,FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,10),Visibility=Visibility.Collapsed};
+   label=new TextBlock{Text=game.Name,FontSize=big?24:18,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,10),Visibility=Visibility.Collapsed};
    holder.Children.Add(label);
-   holder.Children.Add(new Border{Background=Ui.B("#B3000000"),CornerRadius=new CornerRadius(3),Padding=new Thickness(6,2,6,2),Margin=new Thickness(8),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Child=new TextBlock{Text=Short(game.Store),FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White}});
+   holder.Children.Add(new Border{Background=Ui.B("#B3000000"),CornerRadius=new CornerRadius(3),Padding=new Thickness(6,2,6,2),Margin=new Thickness(8),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Child=new TextBlock{Text=big?"ПОСЛЕДНЯЯ · "+Short(game.Store):Short(game.Store),FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White}});
    if(!game.Installed){
     holder.Children.Add(new Border{Background=Ui.B("#CC1B2838"),CornerRadius=new CornerRadius(3),Padding=new Thickness(6,2,6,2),Margin=new Thickness(8),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Child=new TextBlock{Text="НЕ УСТАНОВЛЕНО",FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Ui.B("#9FB3C8")}});
    }
@@ -50,7 +50,7 @@ public sealed class Shelves:Grid{
   }
  }
  readonly StackPanel host=new(){Margin=new Thickness(0,0,0,270)};
- readonly ScrollViewer vertical=new(){Height=390,VerticalAlignment=VerticalAlignment.Bottom,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
+ readonly ScrollViewer vertical=new(){Height=430,VerticalAlignment=VerticalAlignment.Bottom,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
  readonly StackPanel tabs=new(){Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,56,44,0)};
  readonly TextBlock caption=new(){FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ui.B("#66C0F4"),Margin=new Thickness(0,0,0,8)};
  readonly Image logo=new(){Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Left,MaxWidth=620,MaxHeight=150,Visibility=Visibility.Collapsed};
@@ -113,17 +113,21 @@ public sealed class Shelves:Grid{
    int section=sectionNames.Count;
    sectionNames.Add(name);
    sectionCounts.Add(games.Count);
+   bool featured=name=="Установленные"&&games[0].LastPlayed>0&&games[0].LastPlayed>=games.Max(item=>item.LastPlayed);
    for(int start=0;start<games.Count;start+=Columns){
+    bool first=featured&&start==0;
     var list=new List<Tile>();
-    var strip=new StackPanel{Orientation=Orientation.Horizontal,Height=200,Margin=new Thickness(44,0,0,34)};
-    foreach(var game in games.Skip(start).Take(Columns)){var tile=new Tile(game);list.Add(tile);strip.Children.Add(tile);}
+    double height=first?262:200;
+    var strip=new StackPanel{Orientation=Orientation.Horizontal,Height=height,Margin=new Thickness(44,0,0,34)};
+    int index=0;
+    foreach(var game in games.Skip(start).Take(Columns)){var tile=new Tile(game,first&&index==0);list.Add(tile);strip.Children.Add(tile);index++;}
     tops.Add(y);
     if(start==0){
      host.Children.Add(new TextBlock{Text=name+"  \u00b7  "+games.Count,FontSize=22,FontWeight=FontWeights.Bold,Foreground=Ui.B(name=="Установленные"?"#9BE564":"#9FB3C8"),Height=36,Margin=new Thickness(44,0,0,0)});
      y+=36;
     }
     host.Children.Add(strip);
-    y+=234;
+    y+=height+34;
     lines.Add(list);
     lineSection.Add(section);
    }

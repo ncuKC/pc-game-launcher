@@ -81,6 +81,7 @@ public static class Library{
  }
  public static void RecordPlayed(string id){
   try{
+   if(id.Length>0&&id.All(char.IsDigit)&&!IsInstalled(id))return;
    var file=Path.Combine(Root,"last_played.json");
    var map=new Dictionary<string,long>();
    if(File.Exists(file))map=JsonSerializer.Deserialize<Dictionary<string,long>>(File.ReadAllText(file))??new Dictionary<string,long>();
