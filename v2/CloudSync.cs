@@ -100,6 +100,30 @@ public static class CloudSync{
    PadMouse.Start(()=>IsWindow(handle)&&!done(),180,cx,cy);
   }
  }
+ public static async Task<bool> PointAtSteam(){
+  IntPtr best=IntPtr.Zero;
+  long area=0;
+  for(int i=0;i<20&&best==IntPtr.Zero;i++){
+   await Task.Delay(500);
+   foreach(var window in SteamWindows()){
+    if(!GetWindowRect(window,out var rect))continue;
+    long size=(long)(rect.Right-rect.Left)*(rect.Bottom-rect.Top);
+    if(size>area){area=size;best=window;}
+   }
+  }
+  if(best==IntPtr.Zero)return false;
+  await Task.Delay(1200);
+  Focus(best);
+  await Task.Delay(300);
+  int cx=640,cy=360;
+  if(GetWindowRect(best,out var box)){
+   cx=(box.Left+box.Right)/2;
+   cy=(box.Top+box.Bottom)/2;
+  }
+  var handle=best;
+  PadMouse.Start(()=>IsWindow(handle),240,cx,cy);
+  return true;
+ }
  public static async Task<bool> ConfirmDialog(){
   await Dialogs(()=>false,60);
   return true;
