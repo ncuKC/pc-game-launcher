@@ -598,6 +598,15 @@ public sealed class MainWindow:Window{
   Native.Lower(this);
   if(verb=="install")_=CloudSync.ConfirmInstall(id);
  }
+ void OpenDownloads(){
+  SteamLink("open","downloads");
+  dialogPending=true;
+  dialogId=null;
+  graceUntil=DateTime.Now.AddSeconds(240);
+  Topmost=false;
+  Native.Lower(this);
+  _=CloudSync.PointAtSteam();
+ }
  void InstallTo(Game game,string folder){
   var (ok,message)=SteamInstallTo.Prepare(game.Id,game.Name,folder);
   syncText.Text=ok?"Установка на выбранный диск: "+game.Name:message;
@@ -654,6 +663,12 @@ public sealed class MainWindow:Window{
    items.Add(Item(()=>"Обновить игру",_=>{
     UpdateGame(game);
     popup.Close();
+   },"\ue896"));
+  }
+  if(game.Store=="Steam"&&downloadToast.Visibility==Visibility.Visible){
+   items.Add(Item(()=>"Загрузки Steam — пауза и отмена",_=>{
+    popup.Close();
+    OpenDownloads();
    },"\ue896"));
   }
   if(game.Store=="Steam"&&!game.Installed){
