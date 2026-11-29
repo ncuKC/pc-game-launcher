@@ -96,7 +96,7 @@ public sealed class MainWindow:Window{
  List<ImageSource> slides=new();
  int tab,version,comboTicks,filter,sort=1,letterIndex,watchTicks,source,slideIndex,superviseTicks,styleTicks,dirTicks,saverToken,galleryIndex,shotToken,fastTicks;
  bool reverse,watchSeen,inDetails,favChanged,userMinimized,dirSeen,folderBusy,splashing=true,saver,saverFlip,returning,detailUpdate,dialogPending;
- string? watchId,watchDir,lastSteamId,armedUninstall;
+ string? watchId,watchDir,lastSteamId,armedUninstall,dialogId;
  string query="";
  DateTime graceUntil=DateTime.MinValue,syncUntil=DateTime.MinValue,lastInput=DateTime.Now,noteUntil=DateTime.MinValue;
  Game? detailGame;
@@ -217,6 +217,13 @@ public sealed class MainWindow:Window{
   Content=shell;
   web.Closed+=()=>{lastInput=DateTime.Now;UpdateHints();};
   web.Failed+=message=>{syncText.Text="Не удалось открыть страницу: "+message;syncText.Foreground=Brushes.White;syncToast.Visibility=Visibility.Visible;noteUntil=DateTime.Now.AddSeconds(8);};
+  web.Imported+=count=>{
+   if(count>0)RefreshGames();
+   syncText.Text=count>0?"Steam: список обновлён, игр в аккаунте — "+count:"Не удалось прочитать список игр. Войдите в Steam ещё раз.";
+   syncText.Foreground=Brushes.White;
+   syncToast.Visibility=Visibility.Visible;
+   noteUntil=DateTime.Now.AddSeconds(8);
+  };
   canvas.Children.Add(scene);
   canvas.Children.Add(backdrop);
   canvas.Children.Add(backdropFront);
@@ -572,6 +579,7 @@ public sealed class MainWindow:Window{
  void SteamDialog(string verb,string id){
   SteamLink(verb,id);
   dialogPending=true;
+  dialogId=verb=="uninstall"?id:null;
   graceUntil=DateTime.Now.AddSeconds(60);
   Topmost=false;
   Native.Lower(this);
@@ -1013,6 +1021,13 @@ public sealed class MainWindow:Window{
    }else if(++watchTicks>90)watchId=null;
   }
   if(watchDir!=null)WatchFolder();
+  if(dialogId!=null){
+   if(DateTime.Now>=graceUntil)dialogId=null;
+   else if(!Library.IsInstalled(dialogId)){
+    dialogId=null;
+    graceUntil=DateTime.Now.AddSeconds(2);
+   }
+  }
   bool busy=running!=0||watchId!=null||watchDir!=null||DateTime.Now<graceUntil;
   if(busy){
    if(Topmost)Topmost=false;
