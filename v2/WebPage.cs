@@ -1,13 +1,22 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 namespace ConsoleLauncher;
 public sealed class WebPage:Grid{
+ [StructLayout(LayoutKind.Sequential)]
+ struct XState{public uint Packet;public ushort Buttons;public byte Left;public byte Right;public short LX;public short LY;public short RX;public short RY;}
+ [DllImport("xinput1_4.dll",EntryPoint="XInputGetState")]
+ static extern uint XInputGetState(uint index,out XState state);
  const string ImportPath="/my/games/?tab=all";
  const double Zoom=1.6;
+ const double CursorSpeed=1300;
+ const double ScrollSpeed=1500;
  const string Script="""
 (()=>{
  if(window.top!==window||window.__padInit)return;
@@ -19,26 +28,46 @@ public sealed class WebPage:Grid{
  cursor.innerHTML='<svg width="30" height="30" viewBox="0 0 30 30"><path d="M4 2 L4 23 L9.5 18 L13.5 27 L17.5 25 L13.5 16 L21 16 Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/></svg>';
  const bar=document.createElement('div');
  bar.style.cssText='position:fixed;left:0;right:0;bottom:0;height:46px;background:rgba(0,0,0,.82);color:#fff;font:600 17px Segoe UI,sans-serif;display:flex;align-items:center;padding:0 32px;z-index:2147483646;pointer-events:none;';
- const place=()=>{cursor.style.transform='translate('+x+'px,'+y+'px)';try{sessionStorage.setItem('__padPos',JSON.stringify([x,y]));}catch(e){}};
+ const place=()=>{cursor.style.transform='translate('+x+'px,'+y+'px)';};
+ setInterval(()=>{try{sessionStorage.setItem('__padPos',JSON.stringify([x,y]));}catch(e){}},500);
  const attach=()=>{if(document.body){document.body.appendChild(bar);document.body.appendChild(cursor);place();}else requestAnimationFrame(attach);};
  attach();
  window.__setHint=t=>{bar.textContent=t;};
  const clamp=(v,max)=>Math.min(Math.max(0,v),max);
  const target=()=>document.elementFromPoint(x,y);
  const fire=(el,type)=>el.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y}));
- const hover=()=>{const el=target();if(el){fire(el,'mousemove');fire(el,'mouseover');}};
+ let lastEl=null;
+ const hover=()=>{const el=target();if(el!==lastEl){if(lastEl)fire(lastEl,'mouseout');lastEl=el;if(el)fire(el,'mouseover');}if(el)fire(el,'mousemove');};
  const sel='a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[onclick],[tabindex]:not([tabindex="-1"])';
+ let vx=0,vy=0,sv=0,last=performance.now();
+ const loop=t=>{
+  const dt=Math.min(0.05,(t-last)/1000);
+  last=t;
+  if(vx||vy){
+   x=clamp(x+vx*dt,innerWidth-2);
+   y=clamp(y+vy*dt,innerHeight-2);
+   if(vy>0&&y>innerHeight-90)scrollBy(0,vy*dt*0.8);
+   if(vy<0&&y<70)scrollBy(0,vy*dt*0.8);
+   place();
+   hover();
+  }
+  if(sv){scrollBy(0,sv*dt);hover();}
+  requestAnimationFrame(loop);
+ };
+ requestAnimationFrame(loop);
  window.__pad={
+  vel(a,b){vx=a;vy=b;},
+  scrollv(v){sv=v;},
   nav(dx,dy,step){
    let best=null,score=1e12;
    for(const el of document.querySelectorAll(sel)){
     const r=el.getBoundingClientRect();
     if(r.width<10||r.height<10||r.bottom<0||r.top>innerHeight||r.right<0||r.left>innerWidth)continue;
     const cx=r.left+r.width/2,cy=r.top+r.height/2;
-    const vx=cx-x,vy=cy-y;
-    const along=vx*dx+vy*dy;
+    const ex=cx-x,ey=cy-y;
+    const along=ex*dx+ey*dy;
     if(along<14)continue;
-    const across=Math.abs(vx*dy-vy*dx);
+    const across=Math.abs(ex*dy-ey*dx);
     if(across>along*2.2+40)continue;
     const s=along+across*2.5;
     if(s<score){score=s;best=[cx,cy];}
@@ -71,25 +100,34 @@ public sealed class WebPage:Grid{
  window.__importRun=true;
  let cfg=document.querySelector('#gameslist_config');
  for(let i=0;i<24&&!cfg;i++){await new Promise(r=>setTimeout(r,300));cfg=document.querySelector('#gameslist_config');}
+ let why='cfg='+(cfg?1:0);
  if(cfg){
   try{
-   const data=JSON.parse(cfg.getAttribute('data-profile-gameslist'));
-   const games=(data.rgGames||[]).map(g=>({appid:g.appid,name:g.name}));
+   const raw=cfg.getAttribute('data-profile-gameslist')||'';
+   why+=' len='+raw.length;
+   const data=JSON.parse(raw.replace(/[\x00-\x1f]/g,' '));
+   const list=data.rgGames||data.games||[];
+   why+=' games='+list.length;
+   const games=list.map(g=>({appid:g.appid,name:g.name}));
    if(games.length){chrome.webview.postMessage('J:'+JSON.stringify(games));return;}
-  }catch(e){}
+  }catch(e){why+=' err='+e.message;}
  }
  try{
-  const text=await (await fetch(location.pathname+'?tab=all&xml=1',{credentials:'include'})).text();
-  if(text.indexOf('<gamesList')>=0){chrome.webview.postMessage('G:'+text);return;}
- }catch(e){}
+  const r=await fetch(location.pathname+'?tab=all&xml=1',{credentials:'include'});
+  const t=await r.text();
+  why+=' xml='+t.length;
+  if(t.indexOf('<gamesList')>=0){chrome.webview.postMessage('G:'+t);return;}
+ }catch(e){why+=' xerr';}
  window.__importRun=false;
- chrome.webview.postMessage('N:');
+ chrome.webview.postMessage('N:'+why+' '+location.pathname.slice(0,30));
 })();
 """;
  WebView2? view;
- bool ready,importing;
+ bool ready,importing,stickActive;
  int streak,lastCode,attempt;
- DateTime lastAt=DateTime.MinValue;
+ double sentX,sentY,sentS;
+ DateTime lastAt=DateTime.MinValue,sentAt=DateTime.MinValue;
+ readonly DispatcherTimer stickTimer=new(){Interval=TimeSpan.FromMilliseconds(20)};
  readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
  public bool IsOpen{get;private set;}
  public event Action? Closed;
@@ -100,10 +138,11 @@ public sealed class WebPage:Grid{
   Background=Brushes.Black;
   Visibility=Visibility.Collapsed;
   Children.Add(note);
+  stickTimer.Tick+=(_,_)=>Poll();
   Accounts.SteamRequested+=()=>Dispatcher.BeginInvoke(new Action(SignIn));
   Accounts.SteamSignOutRequested+=()=>Dispatcher.BeginInvoke(new Action(SignOut));
  }
- static string Hint()=>"Крестовина — переход по элементам   ·   "+Controller.Label("A")+" — клик   ·   "+Controller.Label("LB/RB")+" — прокрутка   ·   "+Controller.Label("B")+" — назад   ·   "+Controller.Label("Y")+" — закрыть";
+ static string Hint()=>"Левый стик — курсор   ·   Правый стик — прокрутка   ·   "+Controller.Label("A")+" — клик   ·   "+Controller.Label("B")+" — назад   ·   "+Controller.Label("Y")+" — закрыть";
  static void AddCookie(CoreWebView2 core,string name,string value){
   try{
    var cookie=core.CookieManager.CreateCookie(name,value,"store.steampowered.com","/");
@@ -123,6 +162,44 @@ public sealed class WebPage:Grid{
   }
   if(step==2)return "https://steamcommunity.com/login/home/?goto="+Uri.EscapeDataString(ImportPath);
   return null;
+ }
+ static (double,double) Stick(short x,short y,int dead){
+  double fx=x,fy=y;
+  double magnitude=Math.Sqrt(fx*fx+fy*fy);
+  if(magnitude<dead)return (0,0);
+  double norm=Math.Min(1,(magnitude-dead)/(32767.0-dead));
+  double curve=Math.Pow(norm,1.7);
+  return (fx/magnitude*curve,fy/magnitude*curve);
+ }
+ void Poll(){
+  if(!IsOpen||view?.CoreWebView2==null){stickActive=false;return;}
+  var window=Window.GetWindow(this);
+  if(window==null||!window.IsActive)return;
+  XState state=default;
+  bool got=false;
+  try{
+   for(uint i=0;i<4&&!got;i++){
+    if(XInputGetState(i,out var next)==0){state=next;got=true;}
+   }
+  }catch{stickTimer.Stop();return;}
+  if(!got){stickActive=false;return;}
+  var (lx,ly)=Stick(state.LX,state.LY,7849);
+  var (rx,ry)=Stick(state.RX,state.RY,8689);
+  double speed=CursorSpeed;
+  if(state.Left>120)speed*=0.35;
+  if(state.Right>120)speed*=1.7;
+  double vx=Math.Round(lx*speed/10)*10;
+  double vy=Math.Round(-ly*speed/10)*10;
+  double sv=Math.Round(-ry*ScrollSpeed/10)*10;
+  stickActive=lx!=0||ly!=0;
+  bool changed=vx!=sentX||vy!=sentY||sv!=sentS;
+  bool moving=vx!=0||vy!=0||sv!=0;
+  if(!changed&&!(moving&&(DateTime.Now-sentAt).TotalMilliseconds>250))return;
+  sentX=vx;
+  sentY=vy;
+  sentS=sv;
+  sentAt=DateTime.Now;
+  Run(string.Format(CultureInfo.InvariantCulture,"window.__pad&&(window.__pad.vel({0},{1}),window.__pad.scrollv({2}))",vx,vy,sv));
  }
  public void SignIn(){
   if(IsOpen)return;
@@ -176,7 +253,11 @@ public sealed class WebPage:Grid{
   if(text=="close")Close();
   else if(text.StartsWith("J:")&&importing)FinishCount(OwnedGames.ImportJson(text.Substring(2)));
   else if(text.StartsWith("G:")&&importing&&text.Contains("<gamesList"))FinishCount(OwnedGames.ImportXml(text.Substring(2)));
-  else if(text=="N:"&&importing)FinishCount(0);
+  else if(text.StartsWith("N:")&&importing){
+   importing=false;
+   Close();
+   Failed?.Invoke("не прочитан список игр ("+text.Substring(2)+")");
+  }
  }
  async Task Setup(){
   if(view==null){
@@ -204,6 +285,8 @@ public sealed class WebPage:Grid{
   Visibility=Visibility.Visible;
   note.Text="Загрузка страницы…";
   note.Visibility=Visibility.Visible;
+  sentX=sentY=sentS=0;
+  stickTimer.Start();
   try{
    await Setup();
    if(!IsOpen)return;
@@ -217,6 +300,8 @@ public sealed class WebPage:Grid{
   if(!IsOpen)return;
   IsOpen=false;
   importing=false;
+  stickActive=false;
+  stickTimer.Stop();
   Visibility=Visibility.Collapsed;
   try{view?.CoreWebView2?.Navigate("about:blank");}catch{}
   Closed?.Invoke();
@@ -231,6 +316,7 @@ public sealed class WebPage:Grid{
   }
   var now=DateTime.Now;
   if(code>=11&&code<=14){
+   if(stickActive)return;
    streak=code==lastCode&&(now-lastAt).TotalMilliseconds<400?streak+1:0;
    lastCode=code;
    lastAt=now;
