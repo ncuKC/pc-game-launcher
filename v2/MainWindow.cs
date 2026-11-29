@@ -959,6 +959,7 @@ public sealed class MainWindow:Window{
   }
   if(!game.Installed){SteamDialog("install",game.Id);return;}
   try{Process.Start(new ProcessStartInfo("steam://rungameid/"+game.Id){UseShellExecute=true});}catch{return;}
+  _=CloudSync.ConfirmLaunch();
   lastSteamId=game.Id;
   syncUntil=DateTime.Now.AddSeconds(90);
   Topmost=false;

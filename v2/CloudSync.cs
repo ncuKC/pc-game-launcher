@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
+using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class CloudSync{
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -16,6 +17,9 @@ public static class CloudSync{
    return process.ProcessName.StartsWith("steam",StringComparison.OrdinalIgnoreCase)?window:IntPtr.Zero;
   }catch{return IntPtr.Zero;}
  }
+ static long RunningApp(){
+  try{return Convert.ToInt64(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0));}catch{return 0;}
+ }
  static void Key(byte key,bool up)=>keybd_event(key,0,up?2u:0u,UIntPtr.Zero);
  public static async Task<bool> ConfirmDialog(){
   var window=IntPtr.Zero;
@@ -29,6 +33,20 @@ public static class CloudSync{
   Key(0x0D,false);
   Key(0x0D,true);
   return true;
+ }
+ public static async Task<bool> ConfirmLaunch(){
+  for(int i=0;i<30;i++){
+   await Task.Delay(400);
+   if(RunningApp()!=0)return false;
+   if(SteamWindow()==IntPtr.Zero)continue;
+   await Task.Delay(1500);
+   if(RunningApp()!=0)return false;
+   if(SteamWindow()==IntPtr.Zero)continue;
+   Key(0x0D,false);
+   Key(0x0D,true);
+   return true;
+  }
+  return false;
  }
  public static async Task<bool> Force(string id){
   try{Clipboard.SetText("cloud_sync_up "+id);}catch{return false;}
