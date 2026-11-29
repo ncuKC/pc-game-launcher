@@ -224,6 +224,7 @@ public sealed class MainWindow:Window{
    syncToast.Visibility=Visibility.Visible;
    noteUntil=DateTime.Now.AddSeconds(8);
   };
+  web.SignedOut+=RefreshGames;
   canvas.Children.Add(scene);
   canvas.Children.Add(backdrop);
   canvas.Children.Add(backdropFront);
@@ -275,7 +276,7 @@ public sealed class MainWindow:Window{
   MouseMove+=(_,_)=>{lastInput=DateTime.Now;if(saver)StopSaver();};
   slideTimer.Tick+=(_,_)=>NextSlide();
   StateChanged+=(_,_)=>{if(WindowState!=WindowState.Minimized)userMinimized=false;};
-  Activated+=(_,_)=>{if(watchDir==null&&watchId==null&&!cloudBusy)graceUntil=DateTime.MinValue;};
+  Activated+=(_,_)=>{if(watchDir==null&&watchId==null&&!cloudBusy&&dialogId==null)graceUntil=DateTime.MinValue;};
   Loaded+=async(_,_)=>{
    var started=DateTime.Now;
    StartSplash();
@@ -583,6 +584,7 @@ public sealed class MainWindow:Window{
   graceUntil=DateTime.Now.AddSeconds(60);
   Topmost=false;
   Native.Lower(this);
+  if(verb=="uninstall")_=CloudSync.ConfirmDialog();
  }
  void UpdateGame(Game game){
   SteamDialog("install",game.Id);

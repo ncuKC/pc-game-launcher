@@ -17,6 +17,19 @@ public static class CloudSync{
   }catch{return IntPtr.Zero;}
  }
  static void Key(byte key,bool up)=>keybd_event(key,0,up?2u:0u,UIntPtr.Zero);
+ public static async Task<bool> ConfirmDialog(){
+  var window=IntPtr.Zero;
+  for(int i=0;i<24&&window==IntPtr.Zero;i++){
+   await Task.Delay(400);
+   window=SteamWindow();
+  }
+  if(window==IntPtr.Zero)return false;
+  await Task.Delay(1500);
+  if(SteamWindow()==IntPtr.Zero)return false;
+  Key(0x0D,false);
+  Key(0x0D,true);
+  return true;
+ }
  public static async Task<bool> Force(string id){
   try{Clipboard.SetText("cloud_sync_up "+id);}catch{return false;}
   try{Process.Start(new ProcessStartInfo("steam://open/console"){UseShellExecute=true});}catch{return false;}
