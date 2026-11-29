@@ -19,8 +19,9 @@ public sealed class MainWindow:Window{
  readonly Border dim=new(){Background=Brushes.Black,Opacity=0,IsHitTestVisible=false};
  readonly Border syncToast=new(){Background=Ui.B("#E61B2838"),CornerRadius=new CornerRadius(12),Padding=new Thickness(20,12,20,12),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,76,40,0),Visibility=Visibility.Collapsed};
  readonly TextBlock syncText=new(){FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White};
- readonly Border downloadToast=new(){Background=Ui.B("#E61B2838"),CornerRadius=new CornerRadius(12),Padding=new Thickness(20,12,20,14),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(40,0,0,64),MinWidth=460,Visibility=Visibility.Collapsed};
- readonly TextBlock downloadText=new(){FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White};
+ readonly Border downloadToast=new(){Background=Ui.B("#E61B2838"),CornerRadius=new CornerRadius(12),Padding=new Thickness(20,12,20,14),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(40,68,0,0),MinWidth=460,Visibility=Visibility.Collapsed};
+ readonly TextBlock downloadText=new(){FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=420};
+ readonly StackPanel downloadList=new(){Margin=new Thickness(0,10,0,0),Visibility=Visibility.Collapsed};
  readonly Border downloadFill=new(){Height=6,Width=0,CornerRadius=new CornerRadius(3),Background=Ui.B("#66C0F4"),HorizontalAlignment=HorizontalAlignment.Left};
  readonly DispatcherTimer slideTimer=new(){Interval=TimeSpan.FromSeconds(9)};
  readonly Grid splash=new(){Background=Ui.B("#06090E")};
@@ -97,8 +98,9 @@ public sealed class MainWindow:Window{
  List<string> letters=new();
  List<int> sectionIds=new();
  List<ImageSource> slides=new();
+ List<DownloadInfo> downloadItems=new();
  int tab,version,comboTicks,filter,sort=1,letterIndex,watchTicks,source,slideIndex,superviseTicks,styleTicks,dirTicks,saverToken,galleryIndex,shotToken,fastTicks,downloadTicks;
- bool reverse,watchSeen,inDetails,favChanged,userMinimized,dirSeen,folderBusy,splashing=true,saver,saverFlip,returning,detailUpdate,dialogPending,cloudBusy,downloadBusy;
+ bool reverse,watchSeen,inDetails,favChanged,userMinimized,dirSeen,folderBusy,splashing=true,saver,saverFlip,returning,detailUpdate,dialogPending,cloudBusy,downloadBusy,downloadExpanded;
  string? watchId,watchDir,lastSteamId,armedUninstall,dialogId;
  string query="";
  DateTime graceUntil=DateTime.MinValue,syncUntil=DateTime.MinValue,lastInput=DateTime.Now,noteUntil=DateTime.MinValue;
@@ -266,6 +268,7 @@ public sealed class MainWindow:Window{
   downloadTrack.Children.Add(new Border{Height=6,CornerRadius=new CornerRadius(3),Background=Ui.B("#33FFFFFF")});
   downloadTrack.Children.Add(downloadFill);
   downloadPanel.Children.Add(downloadTrack);
+  downloadPanel.Children.Add(downloadList);
   downloadToast.Child=downloadPanel;
   canvas.Children.Add(downloadToast);
   canvas.Children.Add(dim);
@@ -665,7 +668,11 @@ public sealed class MainWindow:Window{
     popup.Close();
    },"\ue896"));
   }
-  if(game.Store=="Steam"&&downloadToast.Visibility==Visibility.Visible){
+  if(downloadToast.Visibility==Visibility.Visible){
+   items.Add(Item(()=>"Список загрузок: "+(downloadExpanded?"свернуть":"развернуть"),_=>{
+    downloadExpanded=!downloadExpanded;
+    ShowDownloads(downloadItems);
+   },"\ue8fd"));
    items.Add(Item(()=>"Загрузки Steam — пауза и отмена",_=>{
     popup.Close();
     OpenDownloads();
@@ -1086,19 +1093,28 @@ public sealed class MainWindow:Window{
    ShowDownloads(task.Status==TaskStatus.RanToCompletion?task.Result:new List<DownloadInfo>());
   })));
  }
+ string DownloadName(DownloadInfo item)=>games.FirstOrDefault(game=>game.Id==item.Id)?.Name??item.Name;
  void ShowDownloads(List<DownloadInfo> list){
+  downloadItems=list;
   if(list.Count==0){
    downloadToast.Visibility=Visibility.Collapsed;
    return;
   }
-  var item=list.OrderByDescending(entry=>entry.Speed).First();
-  var name=games.FirstOrDefault(game=>game.Id==item.Id)?.Name??item.Name;
+  var ordered=list.OrderByDescending(entry=>entry.Percent).ToList();
+  var item=ordered[0];
   string speed=item.Speed>=1048576?(item.Speed/1048576).ToString("0.0")+" МБ/с":item.Speed>=1024?(item.Speed/1024).ToString("0")+" КБ/с":"ожидание";
-  string text="\u2b07  "+name+(item.Percent>=0?"  \u00b7  "+item.Percent+"%":"")+"  \u00b7  "+speed;
-  if(list.Count>1)text+="  \u00b7  ещё "+(list.Count-1);
+  string text="\u2b07  "+DownloadName(item)+(item.Percent>=0?"  \u00b7  "+item.Percent+"%":"")+"  \u00b7  "+speed;
+  if(list.Count>1&&!downloadExpanded)text+="  \u00b7  ещё "+(list.Count-1);
   downloadText.Text=text;
   double width=item.Percent>=0?420*item.Percent/100.0:0;
   downloadFill.BeginAnimation(WidthProperty,new DoubleAnimation(width,TimeSpan.FromMilliseconds(400)));
+  downloadList.Children.Clear();
+  if(downloadExpanded&&ordered.Count>1){
+   foreach(var other in ordered.Skip(1).Take(8)){
+    downloadList.Children.Add(new TextBlock{Text="\u2022  "+DownloadName(other)+(other.Percent>=0?"  \u00b7  "+other.Percent+"%":""),FontSize=17,Foreground=Ui.B("#C6D4DF"),TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,2,0,2)});
+   }
+   downloadList.Visibility=Visibility.Visible;
+  }else downloadList.Visibility=Visibility.Collapsed;
   downloadToast.Visibility=Visibility.Visible;
  }
  void SyncTick(){
