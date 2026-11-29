@@ -75,36 +75,42 @@ public static class CloudSync{
    if(other!=0&&other!=mine)AttachThreadInput(mine,other,false);
   }catch{}
  }
- static async Task<int> Dialogs(Func<bool> done,int seconds,int maxPresses){
-  var before=new HashSet<IntPtr>(SteamWindows());
-  int presses=0;
-  for(int i=0;i<seconds*2&&presses<maxPresses;i++){
+ static async Task Dialogs(Func<bool> done,int seconds){
+  var seen=new HashSet<IntPtr>(SteamWindows());
+  for(int i=0;i<seconds*2;i++){
    await Task.Delay(500);
    if(done())break;
+   if(PadMouse.Active)continue;
    IntPtr target=IntPtr.Zero;
    foreach(var window in SteamWindows()){
-    if(!before.Contains(window)){target=window;break;}
+    if(!seen.Contains(window)){target=window;break;}
    }
    if(target==IntPtr.Zero)continue;
-   await Task.Delay(1200);
+   seen.Add(target);
+   await Task.Delay(800);
    if(done()||!IsWindow(target))continue;
    Focus(target);
-   await Task.Delay(350);
-   Enter();
-   presses++;
-   await Task.Delay(1200);
+   await Task.Delay(250);
+   int cx=640,cy=360;
+   if(GetWindowRect(target,out var rect)){
+    cx=(rect.Left+rect.Right)/2;
+    cy=(rect.Top+rect.Bottom)/2;
+   }
+   var handle=target;
+   PadMouse.Start(()=>IsWindow(handle)&&!done(),180,cx,cy);
   }
-  return presses;
  }
  public static async Task<bool> ConfirmDialog(){
-  return await Dialogs(()=>false,14,2)>0;
+  await Dialogs(()=>false,60);
+  return true;
  }
  public static async Task<bool> ConfirmLaunch(){
-  return await Dialogs(()=>RunningApp()!=0,16,2)>0;
+  await Dialogs(()=>RunningApp()!=0,40);
+  return true;
  }
  public static async Task<bool> ConfirmInstall(string id){
   if(SteamUninstall.ManifestExists(id))return true;
-  await Dialogs(()=>SteamUninstall.ManifestExists(id),40,5);
+  await Dialogs(()=>SteamUninstall.ManifestExists(id),180);
   return SteamUninstall.ManifestExists(id);
  }
  public static async Task<bool> Force(string id){
