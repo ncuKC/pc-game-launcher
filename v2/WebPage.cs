@@ -56,11 +56,13 @@ public sealed class WebPage:Grid{
  public event Action? Closed;
  public event Action<string>? Failed;
  public event Action<int>? Imported;
+ public event Action? SignedOut;
  public WebPage(){
   Background=Brushes.Black;
   Visibility=Visibility.Collapsed;
   Children.Add(note);
   Accounts.SteamRequested+=()=>Dispatcher.BeginInvoke(new Action(SignIn));
+  Accounts.SteamSignOutRequested+=()=>Dispatcher.BeginInvoke(new Action(SignOut));
  }
  static string Hint()=>"Крестовина — курсор   ·   "+Controller.Label("A")+" — клик   ·   "+Controller.Label("LB/RB")+" — прокрутка   ·   "+Controller.Label("B")+" — назад   ·   "+Controller.Label("Y")+" — закрыть";
  static void AddCookie(CoreWebView2 core,string name,string value){
@@ -69,6 +71,11 @@ public sealed class WebPage:Grid{
    cookie.Expires=DateTime.Now.AddYears(1);
    core.CookieManager.AddOrUpdateCookie(cookie);
   }catch{}
+ }
+ static void AgeCookies(CoreWebView2 core){
+  AddCookie(core,"birthtime","631152001");
+  AddCookie(core,"lastagecheckage","1-0-1990");
+  AddCookie(core,"wants_mature_content","1");
  }
  static string? NextUrl(int step){
   if(step==1){
@@ -83,6 +90,20 @@ public sealed class WebPage:Grid{
   importing=true;
   attempt=0;
   Open("https://steamcommunity.com"+ImportPath);
+ }
+ async void SignOut(){
+  if(IsOpen)return;
+  var was=Visibility;
+  Visibility=Visibility.Visible;
+  note.Visibility=Visibility.Collapsed;
+  try{
+   await Setup();
+   view!.CoreWebView2.CookieManager.DeleteAllCookies();
+   AgeCookies(view.CoreWebView2);
+  }catch{}
+  Visibility=was;
+  Accounts.ClearSteam();
+  SignedOut?.Invoke();
  }
  void Navigated(CoreWebView2 core){
   note.Visibility=Visibility.Collapsed;
@@ -113,6 +134,29 @@ public sealed class WebPage:Grid{
   }
   Navigated(core);
  }
+ async Task Setup(){
+  if(view==null){
+   view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=Path.Combine(Library.Root,"webview")}};
+   Children.Add(view);
+  }
+  if(ready)return;
+  await view.EnsureCoreWebView2Async();
+  var core=view.CoreWebView2;
+  core.Settings.AreDevToolsEnabled=false;
+  core.Settings.AreDefaultContextMenusEnabled=false;
+  core.Settings.IsStatusBarEnabled=false;
+  core.Settings.IsZoomControlEnabled=false;
+  core.NewWindowRequested+=(_,e)=>{e.Handled=true;core.Navigate(e.Uri);};
+  core.WebMessageReceived+=(_,e)=>{
+   var text=e.TryGetWebMessageAsString();
+   if(text=="close")Close();
+   else if(text.StartsWith("G:"))FinishImport(text.Substring(2));
+  };
+  core.NavigationCompleted+=(_,e)=>Completed(core,e.IsSuccess);
+  await core.AddScriptToExecuteOnDocumentCreatedAsync(Script);
+  AgeCookies(core);
+  ready=true;
+ }
  public async void Open(string url){
   if(IsOpen)return;
   IsOpen=true;
@@ -120,32 +164,9 @@ public sealed class WebPage:Grid{
   note.Text="Загрузка страницы…";
   note.Visibility=Visibility.Visible;
   try{
-   if(view==null){
-    view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=Path.Combine(Library.Root,"webview")}};
-    Children.Add(view);
-   }
-   if(!ready){
-    await view.EnsureCoreWebView2Async();
-    var core=view.CoreWebView2;
-    core.Settings.AreDevToolsEnabled=false;
-    core.Settings.AreDefaultContextMenusEnabled=false;
-    core.Settings.IsStatusBarEnabled=false;
-    core.Settings.IsZoomControlEnabled=false;
-    core.NewWindowRequested+=(_,e)=>{e.Handled=true;core.Navigate(e.Uri);};
-    core.WebMessageReceived+=(_,e)=>{
-     var text=e.TryGetWebMessageAsString();
-     if(text=="close")Close();
-     else if(text.StartsWith("G:"))FinishImport(text.Substring(2));
-    };
-    core.NavigationCompleted+=(_,e)=>Completed(core,e.IsSuccess);
-    await core.AddScriptToExecuteOnDocumentCreatedAsync(Script);
-    AddCookie(core,"birthtime","631152001");
-    AddCookie(core,"lastagecheckage","1-0-1990");
-    AddCookie(core,"wants_mature_content","1");
-    ready=true;
-   }
+   await Setup();
    if(!IsOpen)return;
-   view.CoreWebView2.Navigate(url);
+   view!.CoreWebView2.Navigate(url);
   }catch(Exception ex){
    Close();
    Failed?.Invoke(ex.Message);

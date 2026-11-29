@@ -4,7 +4,9 @@ public static class Accounts{
  sealed class State{public bool Steam{get;set;}public DateTime SteamWhen{get;set;}public int SteamCount{get;set;}}
  static string FilePath=>Path.Combine(Library.Root,"accounts.json");
  public static event Action? SteamRequested;
+ public static event Action? SteamSignOutRequested;
  public static void RequestSteam()=>SteamRequested?.Invoke();
+ public static void RequestSteamSignOut()=>SteamSignOutRequested?.Invoke();
  static State Read(){
   try{if(File.Exists(FilePath))return JsonSerializer.Deserialize<State>(File.ReadAllText(FilePath))??new State();}catch{}
   return new State();
@@ -18,5 +20,9 @@ public static class Accounts{
    Directory.CreateDirectory(Library.Root);
    File.WriteAllText(FilePath,JsonSerializer.Serialize(new State{Steam=true,SteamWhen=DateTime.Now,SteamCount=count}));
   }catch{}
+ }
+ public static void ClearSteam(){
+  try{if(File.Exists(FilePath))File.Delete(FilePath);}catch{}
+  OwnedGames.ClearSession();
  }
 }

@@ -30,6 +30,9 @@ public static class OwnedGames{
   return null;
  }
  public static string? LocalId()=>SteamId();
+ public static void ClearSession(){
+  try{if(File.Exists(SessionFile))File.Delete(SessionFile);}catch{}
+ }
  static List<Item> Parse(XDocument doc){
   var list=new List<Item>();
   foreach(var game in doc.Descendants("game")){
