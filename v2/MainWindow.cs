@@ -19,6 +19,9 @@ public sealed class MainWindow:Window{
  readonly Border dim=new(){Background=Brushes.Black,Opacity=0,IsHitTestVisible=false};
  readonly Border syncToast=new(){Background=Ui.B("#E61B2838"),CornerRadius=new CornerRadius(12),Padding=new Thickness(20,12,20,12),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,76,40,0),Visibility=Visibility.Collapsed};
  readonly TextBlock syncText=new(){FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White};
+ readonly Border downloadToast=new(){Background=Ui.B("#E61B2838"),CornerRadius=new CornerRadius(12),Padding=new Thickness(20,12,20,14),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(40,0,0,64),MinWidth=460,Visibility=Visibility.Collapsed};
+ readonly TextBlock downloadText=new(){FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White};
+ readonly Border downloadFill=new(){Height=6,Width=0,CornerRadius=new CornerRadius(3),Background=Ui.B("#66C0F4"),HorizontalAlignment=HorizontalAlignment.Left};
  readonly DispatcherTimer slideTimer=new(){Interval=TimeSpan.FromSeconds(9)};
  readonly Grid splash=new(){Background=Ui.B("#06090E")};
  readonly ScaleTransform splashGlow=new(.85,.85);
@@ -94,8 +97,8 @@ public sealed class MainWindow:Window{
  List<string> letters=new();
  List<int> sectionIds=new();
  List<ImageSource> slides=new();
- int tab,version,comboTicks,filter,sort=1,letterIndex,watchTicks,source,slideIndex,superviseTicks,styleTicks,dirTicks,saverToken,galleryIndex,shotToken,fastTicks;
- bool reverse,watchSeen,inDetails,favChanged,userMinimized,dirSeen,folderBusy,splashing=true,saver,saverFlip,returning,detailUpdate,dialogPending,cloudBusy;
+ int tab,version,comboTicks,filter,sort=1,letterIndex,watchTicks,source,slideIndex,superviseTicks,styleTicks,dirTicks,saverToken,galleryIndex,shotToken,fastTicks,downloadTicks;
+ bool reverse,watchSeen,inDetails,favChanged,userMinimized,dirSeen,folderBusy,splashing=true,saver,saverFlip,returning,detailUpdate,dialogPending,cloudBusy,downloadBusy;
  string? watchId,watchDir,lastSteamId,armedUninstall,dialogId;
  string query="";
  DateTime graceUntil=DateTime.MinValue,syncUntil=DateTime.MinValue,lastInput=DateTime.Now,noteUntil=DateTime.MinValue;
@@ -257,6 +260,14 @@ public sealed class MainWindow:Window{
   BuildDetails(canvas);
   syncToast.Child=syncText;
   canvas.Children.Add(syncToast);
+  var downloadPanel=new StackPanel{Width=420};
+  downloadPanel.Children.Add(downloadText);
+  var downloadTrack=new Grid{Height=6,Margin=new Thickness(0,10,0,0)};
+  downloadTrack.Children.Add(new Border{Height=6,CornerRadius=new CornerRadius(3),Background=Ui.B("#33FFFFFF")});
+  downloadTrack.Children.Add(downloadFill);
+  downloadPanel.Children.Add(downloadTrack);
+  downloadToast.Child=downloadPanel;
+  canvas.Children.Add(downloadToast);
   canvas.Children.Add(dim);
   keyboard.Changed+=text=>{query=text;FillLibrary();};
   keyboard.FilterPressed+=CycleFilter;
@@ -1050,7 +1061,33 @@ public sealed class MainWindow:Window{
    }else if(++dirTicks>120)watchDir=null;
   }));
  }
+ void DownloadTick(){
+  if(++downloadTicks<2)return;
+  downloadTicks=0;
+  if(downloadBusy)return;
+  downloadBusy=true;
+  Task.Run(()=>Downloads.Scan()).ContinueWith(task=>Dispatcher.BeginInvoke(new Action(()=>{
+   downloadBusy=false;
+   ShowDownloads(task.Status==TaskStatus.RanToCompletion?task.Result:new List<DownloadInfo>());
+  })));
+ }
+ void ShowDownloads(List<DownloadInfo> list){
+  if(list.Count==0){
+   downloadToast.Visibility=Visibility.Collapsed;
+   return;
+  }
+  var item=list.OrderByDescending(entry=>entry.Speed).First();
+  var name=games.FirstOrDefault(game=>game.Id==item.Id)?.Name??item.Name;
+  string speed=item.Speed>=1048576?(item.Speed/1048576).ToString("0.0")+" МБ/с":item.Speed>=1024?(item.Speed/1024).ToString("0")+" КБ/с":"ожидание";
+  string text="\u2b07  "+name+(item.Percent>=0?"  \u00b7  "+item.Percent+"%":"")+"  \u00b7  "+speed;
+  if(list.Count>1)text+="  \u00b7  ещё "+(list.Count-1);
+  downloadText.Text=text;
+  double width=item.Percent>=0?420*item.Percent/100.0:0;
+  downloadFill.BeginAnimation(WidthProperty,new DoubleAnimation(width,TimeSpan.FromMilliseconds(400)));
+  downloadToast.Visibility=Visibility.Visible;
+ }
  void SyncTick(){
+  DownloadTick();
   var id=watchId??lastSteamId;
   if(id!=null&&(watchId!=null||DateTime.Now<syncUntil)){
    var info=CloudLog.Status(id);
