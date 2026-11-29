@@ -39,7 +39,6 @@ public sealed class SideMenu:Border{
  readonly DispatcherTimer updateTimer=new(){Interval=TimeSpan.FromMilliseconds(250)};
  Entry autostart=new();
  Entry account=new();
- Entry signout=new();
  Entry? restart,shutdown,armed;
  DateTime armedAt;
  int index,closing;
@@ -77,11 +76,10 @@ public sealed class SideMenu:Border{
   updateTimer.Tick+=(_,_)=>RefreshUpdate();
   Add("Продолжить","\ue768",()=>{close();return Task.CompletedTask;});
   Add("Свернуть лаунчер","\ue921",()=>{minimize();return Task.CompletedTask;});
-  account=Add("","\ue77b",()=>{close();Accounts.RequestSteam();return Task.CompletedTask;});
-  signout=Add("","\ue8ab",()=>{
-   if(!Accounts.SteamStatus().Linked){status.Text="Вход в Steam не выполнен.";return Task.CompletedTask;}
+  account=Add("","\ue77b",()=>{
    close();
-   Accounts.RequestSteamSignOut();
+   if(Accounts.SteamStatus().Linked)Accounts.RequestSteamSignOut();
+   else Accounts.RequestSteam();
    return Task.CompletedTask;
   });
   autostart=Add("","\ue713",ToggleAutostart);
@@ -229,9 +227,8 @@ public sealed class SideMenu:Border{
   autostart.Label.Text="Автозапуск Windows: "+(AutostartOn()?"включён":"выключен");
  }
  void RefreshAccount(){
-  var (linked,when,count)=Accounts.SteamStatus();
-  account.Label.Text=linked?"Steam: "+count+" игр, "+when.ToString("dd.MM HH:mm")+" (обновить)":"Войти в Steam и синхронизировать";
-  signout.Label.Text=linked?"Выйти из аккаунта Steam":"Аккаунт Steam: вход не выполнен";
+  var (linked,_,count)=Accounts.SteamStatus();
+  account.Label.Text=linked?"Выйти из Steam (игр в аккаунте: "+count+")":"Войти в Steam и синхронизировать";
  }
  Task ToggleAutostart(){
   bool ok=SetAutostart(!AutostartOn());

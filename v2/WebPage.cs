@@ -93,6 +93,22 @@ public sealed class WebPage:Grid{
   },
   scroll(dy){scrollBy({top:dy,behavior:'smooth'});}
  };
+ window.__importSsr=()=>{
+  try{
+   const q=JSON.parse(window.SSR.renderContext.queryData).queries||[];
+   const f=q.find(x=>x&&x.queryKey&&x.queryKey[0]==='OwnedGames');
+   const d=f&&f.state&&f.state.data;
+   const l=Array.isArray(d)?d:(d&&d.games)||(d&&d.rgGames)||null;
+   if(l&&l.length)return l;
+  }catch(e){}
+  return null;
+ };
+ window.__ssrWhy=()=>{
+  try{
+   const q=JSON.parse(window.SSR.renderContext.queryData).queries||[];
+   return 'ssr='+q.map(x=>x&&x.queryKey?String(x.queryKey[0]):'?').join(',');
+  }catch(e){return 'ssr=none';}
+ };
  window.__importToken=async()=>{
   let why='';
   try{
@@ -131,12 +147,21 @@ public sealed class WebPage:Grid{
 """;
  const string ImportScript="""
 (async()=>{
- if(window.__importRun||!window.__importToken)return;
+ if(window.__importRun||!window.__importSsr)return;
  window.__importRun=true;
+ let list=null;
+ for(let i=0;i<20&&!list;i++){
+  list=window.__importSsr();
+  if(!list)await new Promise(r=>setTimeout(r,300));
+ }
+ if(list){
+  chrome.webview.postMessage('J:'+JSON.stringify(list.map(g=>({appid:g.appid,name:g.name||g.app_name||g.title||''}))));
+  return;
+ }
  const why=await window.__importToken();
  if(why===true)return;
- await new Promise(r=>setTimeout(r,9000));
- await window.__importScan(why);
+ await new Promise(r=>setTimeout(r,6000));
+ await window.__importScan(why+' '+window.__ssrWhy());
 })();
 """;
  WebView2? view;
@@ -332,7 +357,11 @@ public sealed class WebPage:Grid{
  void OnMessage(string text){
   if(text=="close")Close();
   else if(text.StartsWith("T:")&&importing)ImportApi(text.Substring(2));
-  else if(text.StartsWith("J:")&&importing)FinishCount(OwnedGames.ImportJson(text.Substring(2)));
+  else if(text.StartsWith("J:")&&importing){
+   int count=OwnedGames.ImportJson(text.Substring(2));
+   if(count>0)FinishCount(count);
+   else ShowFailure("список получен, но без названий игр");
+  }
   else if(text.StartsWith("N:")&&importing)ShowFailure(text.Substring(2));
  }
  async Task Setup(){
