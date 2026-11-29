@@ -578,13 +578,23 @@ public sealed class MainWindow:Window{
   UpdateHints();
  }
  void SteamDialog(string verb,string id){
+  if(verb=="uninstall"){RemoveGame(id);return;}
   SteamLink(verb,id);
   dialogPending=true;
-  dialogId=verb=="uninstall"?id:null;
+  dialogId=null;
   graceUntil=DateTime.Now.AddSeconds(60);
   Topmost=false;
   Native.Lower(this);
-  if(verb=="uninstall")_=CloudSync.ConfirmDialog();
+ }
+ async void RemoveGame(string id){
+  syncText.Text="Удаляю игру…";
+  syncText.Foreground=Brushes.White;
+  syncToast.Visibility=Visibility.Visible;
+  noteUntil=DateTime.Now.AddSeconds(300);
+  var (ok,message)=await Task.Run(()=>SteamUninstall.Delete(id));
+  syncText.Text=message;
+  noteUntil=DateTime.Now.AddSeconds(8);
+  RefreshGames();
  }
  void UpdateGame(Game game){
   SteamDialog("install",game.Id);
