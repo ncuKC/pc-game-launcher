@@ -91,35 +91,57 @@ public sealed class WebPage:Grid{
   },
   scroll(dy){scrollBy({top:dy,behavior:'smooth'});}
  };
+ window.__importToken=async()=>{
+  let why='';
+  try{
+   const r=await fetch('/pointssummary/ajaxgetasyncconfig',{credentials:'include'});
+   const j=await r.json();
+   const d=j.data||{};
+   why='tok='+(d.webapi_token?1:0);
+   if(d.webapi_token){chrome.webview.postMessage('T:'+JSON.stringify({token:d.webapi_token,steamid:d.steamid||''}));return true;}
+  }catch(e){why='terr';}
+  return why;
+ };
+ window.__importScan=async(why)=>{
+  const pick=root=>{
+   for(const el of root.querySelectorAll('*')){
+    for(const a of el.attributes){
+     if(a.value.length>2000&&a.value.indexOf('appid')>=0){
+      try{
+       const d=JSON.parse(a.value.replace(/[\x00-\x1f]/g,' '));
+       const l=Array.isArray(d)?d:(d.rgGames||d.games||d.apps||[]);
+       if(l.length&&l[0].appid!==undefined)return l;
+      }catch(e){}
+     }
+    }
+   }
+   return null;
+  };
+  let list=pick(document);
+  if(!list){
+   try{
+    const t=await (await fetch(location.pathname+'?tab=all',{credentials:'include'})).text();
+    why+=' html='+t.length+' rg='+t.indexOf('rgGames')+' q='+t.indexOf('&quot;appid');
+    list=pick(new DOMParser().parseFromString(t,'text/html'));
+   }catch(e){why+=' herr';}
+  }
+  if(list){
+   chrome.webview.postMessage('J:'+JSON.stringify(list.map(g=>({appid:g.appid,name:g.name||''}))));
+   return;
+  }
+  window.__importRun=false;
+  chrome.webview.postMessage('N:'+why+' '+location.pathname.slice(0,30));
+ };
  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('close');});
 })();
 """;
  const string ImportScript="""
 (async()=>{
- if(window.__importRun)return;
+ if(window.__importRun||!window.__importToken)return;
  window.__importRun=true;
- let cfg=document.querySelector('#gameslist_config');
- for(let i=0;i<24&&!cfg;i++){await new Promise(r=>setTimeout(r,300));cfg=document.querySelector('#gameslist_config');}
- let why='cfg='+(cfg?1:0);
- if(cfg){
-  try{
-   const raw=cfg.getAttribute('data-profile-gameslist')||'';
-   why+=' len='+raw.length;
-   const data=JSON.parse(raw.replace(/[\x00-\x1f]/g,' '));
-   const list=data.rgGames||data.games||[];
-   why+=' games='+list.length;
-   const games=list.map(g=>({appid:g.appid,name:g.name}));
-   if(games.length){chrome.webview.postMessage('J:'+JSON.stringify(games));return;}
-  }catch(e){why+=' err='+e.message;}
- }
- try{
-  const r=await fetch(location.pathname+'?tab=all&xml=1',{credentials:'include'});
-  const t=await r.text();
-  why+=' xml='+t.length;
-  if(t.indexOf('<gamesList')>=0){chrome.webview.postMessage('G:'+t);return;}
- }catch(e){why+=' xerr';}
- window.__importRun=false;
- chrome.webview.postMessage('N:'+why+' '+location.pathname.slice(0,30));
+ const why=await window.__importToken();
+ if(why===true)return;
+ await window.__importScan(why);
 })();
 """;
  WebView2? view;
@@ -236,6 +258,13 @@ public sealed class WebPage:Grid{
   if(count>0)Accounts.MarkSteam(count);
   Imported?.Invoke(count);
  }
+ async void ImportApi(string json){
+  int count=0;
+  try{count=await OwnedGames.ImportApi(json);}catch{}
+  if(!importing)return;
+  if(count>0)FinishCount(count);
+  else Run("window.__importScan&&window.__importScan('api=0')");
+ }
  void Completed(CoreWebView2 core,bool success){
   if(!success&&importing){
    var next=NextUrl(++attempt);
@@ -251,8 +280,8 @@ public sealed class WebPage:Grid{
  }
  void OnMessage(string text){
   if(text=="close")Close();
+  else if(text.StartsWith("T:")&&importing)ImportApi(text.Substring(2));
   else if(text.StartsWith("J:")&&importing)FinishCount(OwnedGames.ImportJson(text.Substring(2)));
-  else if(text.StartsWith("G:")&&importing&&text.Contains("<gamesList"))FinishCount(OwnedGames.ImportXml(text.Substring(2)));
   else if(text.StartsWith("N:")&&importing){
    importing=false;
    Close();
