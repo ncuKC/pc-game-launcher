@@ -11,14 +11,18 @@ public static class PadMouse{
  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] static extern void mouse_event(uint flags,int dx,int dy,int data,UIntPtr extra);
  [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
- const uint LeftDown=0x0002,LeftUp=0x0004,Wheel=0x0800;
+ [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")] static extern bool SpiGet(uint action,uint param,ref int value,uint flags);
+ [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")] static extern bool SpiSet(uint action,uint param,IntPtr value,uint flags);
+ const uint LeftDown=0x0002,LeftUp=0x0004,Wheel=0x0800,Move=0x0001;
+ const uint GetVanish=0x1020,SetVanish=0x1021;
  const ushort Up=0x0001,Down=0x0002,Left=0x0004,Right=0x0008,BtnA=0x1000,BtnB=0x2000,BtnX=0x4000,BtnY=0x8000;
  const double Speed=1100;
  static DispatcherTimer? timer;
  static Func<bool>? stay;
  static DateTime until,last;
  static ushort previous;
- static bool held;
+ static bool held,vanishSaved;
+ static int vanishWas;
  static double fx,fy,wheel;
  public static bool Active=>stay!=null;
  static (double,double) Stick(short x,short y,int dead){
@@ -29,9 +33,16 @@ public static class PadMouse{
   double curve=Math.Pow(norm,1.6);
   return (ax/magnitude*curve,ay/magnitude*curve);
  }
+ static void Jiggle(){
+  try{
+   mouse_event(Move,1,0,0,UIntPtr.Zero);
+   mouse_event(Move,-1,0,0,UIntPtr.Zero);
+  }catch{}
+ }
  static void Tap(byte key){
   keybd_event(key,0,0,UIntPtr.Zero);
   keybd_event(key,0,2,UIntPtr.Zero);
+  Jiggle();
  }
  public static void Start(Func<bool> keep,int seconds,int centerX,int centerY){
   Stop();
@@ -40,7 +51,16 @@ public static class PadMouse{
   last=DateTime.Now;
   previous=0xFFFF;
   fx=fy=wheel=0;
+  try{
+   if(!vanishSaved){
+    vanishWas=0;
+    SpiGet(GetVanish,0,ref vanishWas,0);
+    vanishSaved=true;
+    SpiSet(SetVanish,0,IntPtr.Zero,0);
+   }
+  }catch{}
   try{SetCursorPos(centerX,centerY);}catch{}
+  Jiggle();
   timer??=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};
   timer.Tick-=Tick;
   timer.Tick+=Tick;
@@ -50,6 +70,10 @@ public static class PadMouse{
   if(held){
    try{mouse_event(LeftUp,0,0,0,UIntPtr.Zero);}catch{}
    held=false;
+  }
+  if(vanishSaved){
+   try{SpiSet(SetVanish,0,(IntPtr)(vanishWas!=0?1:0),0);}catch{}
+   vanishSaved=false;
   }
   stay=null;
   timer?.Stop();
@@ -83,6 +107,7 @@ public static class PadMouse{
    fx-=mx;
    fy-=my;
    if(GetCursorPos(out var point))SetCursorPos(point.X+mx,point.Y+my);
+   Jiggle();
   }
   wheel+=ry*1400*dt;
   int notches=(int)(wheel/120)*120;
