@@ -587,6 +587,21 @@ public sealed class MainWindow:Window{
   Native.Lower(this);
   if(verb=="install")_=CloudSync.ConfirmInstall(id);
  }
+ void InstallTo(Game game,string folder){
+  var (ok,message)=SteamInstallTo.Prepare(game.Id,game.Name,folder);
+  syncText.Text=ok?"Установка на выбранный диск: "+game.Name:message;
+  syncText.Foreground=Brushes.White;
+  syncToast.Visibility=Visibility.Visible;
+  noteUntil=DateTime.Now.AddSeconds(12);
+  if(!ok)return;
+  SteamLink("install",game.Id);
+  dialogPending=true;
+  dialogId=null;
+  graceUntil=DateTime.Now.AddSeconds(60);
+  Topmost=false;
+  Native.Lower(this);
+  _=CloudSync.ConfirmDialog();
+ }
  async void RemoveGame(string id){
   syncText.Text="Удаляю игру…";
   syncText.Foreground=Brushes.White;
@@ -629,6 +644,16 @@ public sealed class MainWindow:Window{
     UpdateGame(game);
     popup.Close();
    },"\ue896"));
+  }
+  if(game.Store=="Steam"&&!game.Installed){
+   foreach(var target in SteamInstallTo.Targets()){
+    var folder=target.Folder;
+    var label=target.Label;
+    items.Add(Item(()=>"Установить на "+label,_=>{
+     popup.Close();
+     InstallTo(game,folder);
+    },"\ue896"));
+   }
   }
   if(game.Store=="Steam"){
    items.Add(Item(()=>"Страница игры в Steam",_=>{
