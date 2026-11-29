@@ -84,26 +84,32 @@ public static class OwnedGames{
    return doc.RootElement.TryGetProperty("sub",out var sub)?sub.GetString():null;
   }catch{return null;}
  }
- public static async Task<int> ImportApi(string json){
+ public static async Task<(int Count,string Note)> ImportApi(string json){
   try{
    using var doc=JsonDocument.Parse(json);
    var token=doc.RootElement.TryGetProperty("token",out var tokenValue)?tokenValue.GetString()??"":"";
    var steamId=doc.RootElement.TryGetProperty("steamid",out var idValue)?idValue.GetString()??"":"";
    if(steamId.Length!=17)steamId=FromToken(token)??SteamId()??"";
-   if(token.Length==0||steamId.Length==0)return 0;
+   if(token.Length==0)return (0,"notoken");
+   if(steamId.Length==0)return (0,"nosteamid");
    using var client=new HttpClient{Timeout=TimeSpan.FromSeconds(30)};
    var url="https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?access_token="+Uri.EscapeDataString(token)+"&steamid="+steamId+"&include_appinfo=true&include_played_free_games=true&include_free_sub=true&skip_unvalidated_accounts=true";
    var text=await client.GetStringAsync(url);
    using var result=JsonDocument.Parse(text);
-   if(!result.RootElement.TryGetProperty("response",out var response)||!response.TryGetProperty("games",out var games))return 0;
+   if(!result.RootElement.TryGetProperty("response",out var response))return (0,"noresponse");
+   if(!response.TryGetProperty("games",out var games))return (0,"nogames count="+(response.TryGetProperty("game_count",out var total)?total.ToString():"?"));
    var list=new List<Item>();
    foreach(var entry in games.EnumerateArray()){
     var id=entry.TryGetProperty("appid",out var appid)?appid.ToString():"";
     var name=entry.TryGetProperty("name",out var title)?title.GetString()??"":"";
     if(id.Length>0&&name.Length>0)list.Add(new Item{Id=id,Name=name});
    }
-   return Save(list);
-  }catch{return 0;}
+   return (Save(list),"ok");
+  }catch(HttpRequestException ex){
+   return (0,"http "+(ex.StatusCode.HasValue?((int)ex.StatusCode.Value).ToString():ex.Message));
+  }catch(Exception ex){
+   return (0,ex.GetType().Name);
+  }
  }
  static List<Item> Session(){
   try{

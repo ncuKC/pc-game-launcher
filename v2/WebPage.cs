@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -94,12 +95,18 @@ public sealed class WebPage:Grid{
  window.__importToken=async()=>{
   let why='';
   try{
+   const r=await fetch('/chat/clientjstoken',{credentials:'include'});
+   const j=await r.json();
+   why='ct='+r.status+' li='+(j.logged_in?1:0)+' tk='+(j.token?1:0);
+   if(j.token){chrome.webview.postMessage('T:'+JSON.stringify({token:j.token,steamid:j.steamid||''}));return true;}
+  }catch(e){why='cterr';}
+  try{
    const r=await fetch('/pointssummary/ajaxgetasyncconfig',{credentials:'include'});
    const j=await r.json();
    const d=j.data||{};
-   why='tok='+(d.webapi_token?1:0);
+   why+=' pa='+r.status+' wt='+(d.webapi_token?1:0);
    if(d.webapi_token){chrome.webview.postMessage('T:'+JSON.stringify({token:d.webapi_token,steamid:d.steamid||''}));return true;}
-  }catch(e){why='terr';}
+  }catch(e){why+=' paerr';}
   return why;
  };
  window.__importScan=async(why)=>{
@@ -258,12 +265,18 @@ public sealed class WebPage:Grid{
   if(count>0)Accounts.MarkSteam(count);
   Imported?.Invoke(count);
  }
+ void ShowFailure(string why){
+  importing=false;
+  var body=WebUtility.HtmlEncode(why);
+  var html="<html><body style='background:#0b0f15;color:#fff;font:24px Segoe UI,sans-serif;padding:40px'><h2>Не удалось прочитать список игр</h2><p style='color:#9fb3c8;word-break:break-all'>"+body+"</p><p>Нажмите B, чтобы закрыть.</p></body></html>";
+  try{view?.CoreWebView2?.NavigateToString(html);}catch{Close();}
+ }
  async void ImportApi(string json){
-  int count=0;
-  try{count=await OwnedGames.ImportApi(json);}catch{}
+  var (count,reason)=(0,"");
+  try{(count,reason)=await OwnedGames.ImportApi(json);}catch(Exception ex){reason=ex.GetType().Name;}
   if(!importing)return;
   if(count>0)FinishCount(count);
-  else Run("window.__importScan&&window.__importScan('api=0')");
+  else Run("window.__importScan&&window.__importScan("+JsonSerializer.Serialize("api="+reason)+")");
  }
  void Completed(CoreWebView2 core,bool success){
   if(!success&&importing){
@@ -282,11 +295,7 @@ public sealed class WebPage:Grid{
   if(text=="close")Close();
   else if(text.StartsWith("T:")&&importing)ImportApi(text.Substring(2));
   else if(text.StartsWith("J:")&&importing)FinishCount(OwnedGames.ImportJson(text.Substring(2)));
-  else if(text.StartsWith("N:")&&importing){
-   importing=false;
-   Close();
-   Failed?.Invoke("не прочитан список игр ("+text.Substring(2)+")");
-  }
+  else if(text.StartsWith("N:")&&importing)ShowFailure(text.Substring(2));
  }
  async Task Setup(){
   if(view==null){
@@ -360,8 +369,7 @@ public sealed class WebPage:Grid{
    case 9:Run("window.__pad&&window.__pad.scroll(-700)");break;
    case 10:Run("window.__pad&&window.__pad.scroll(700)");break;
    case 1:
-    if(view.CoreWebView2.CanGoBack)view.CoreWebView2.GoBack();
-    else Close();
+    Close();
     break;
    case 3:
    case 6:
