@@ -10,12 +10,14 @@ public sealed class Shelves:Grid{
  sealed class Tile:Border{
   public Game Game{get;}
   readonly ScaleTransform scale=new(1,1);
+  readonly double rest;
   public Tile(Game game){
    Game=game;
+   rest=game.Installed?.85:.5;
    Width=280;Height=158;Margin=new Thickness(0,21,28,21);
    CornerRadius=new CornerRadius(6);
    BorderThickness=new Thickness(3);BorderBrush=Brushes.Transparent;
-   Background=Ui.B("#1A2432");Opacity=.85;
+   Background=Ui.B("#1A2432");Opacity=rest;
    RenderTransformOrigin=new Point(.5,.5);RenderTransform=scale;
    var holder=new Grid{ClipToBounds=true};
    Child=holder;
@@ -24,6 +26,9 @@ public sealed class Shelves:Grid{
    var label=new TextBlock{Text=game.Name,FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(10,0,10,10),Visibility=Visibility.Collapsed};
    holder.Children.Add(label);
    holder.Children.Add(new Border{Background=Ui.B("#B3000000"),CornerRadius=new CornerRadius(3),Padding=new Thickness(6,2,6,2),Margin=new Thickness(8),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Child=new TextBlock{Text=Short(game.Store),FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White}});
+   if(!game.Installed){
+    holder.Children.Add(new Border{Background=Ui.B("#CC1B2838"),CornerRadius=new CornerRadius(3),Padding=new Thickness(6,2,6,2),Margin=new Thickness(8),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Child=new TextBlock{Text="НЕ УСТАНОВЛЕНО",FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Ui.B("#9FB3C8")}});
+   }
    Loaded+=async(_,_)=>{
     if(face.Source!=null)return;
     face.Source=await Art.Wide(game.Id);
@@ -38,17 +43,19 @@ public sealed class Shelves:Grid{
    var span=TimeSpan.FromMilliseconds(160);
    scale.BeginAnimation(ScaleTransform.ScaleXProperty,new DoubleAnimation(size,span){EasingFunction=ease});
    scale.BeginAnimation(ScaleTransform.ScaleYProperty,new DoubleAnimation(size,span){EasingFunction=ease});
-   BeginAnimation(OpacityProperty,new DoubleAnimation(on?1:.85,span));
+   BeginAnimation(OpacityProperty,new DoubleAnimation(on?1:rest,span));
   }
  }
  readonly StackPanel host=new(){Margin=new Thickness(0,0,0,270)};
- readonly ScrollViewer vertical=new(){Height=270,VerticalAlignment=VerticalAlignment.Bottom,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
+ readonly ScrollViewer vertical=new(){Height=390,VerticalAlignment=VerticalAlignment.Bottom,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
+ readonly StackPanel tabs=new(){Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,56,44,0)};
  readonly TextBlock caption=new(){FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ui.B("#66C0F4"),Margin=new Thickness(0,0,0,8)};
  readonly Image logo=new(){Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Left,MaxWidth=620,MaxHeight=150,Visibility=Visibility.Collapsed};
  readonly TextBlock title=new(){FontSize=48,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=1200,HorizontalAlignment=HorizontalAlignment.Left,Visibility=Visibility.Collapsed};
  readonly TextBlock meta=new(){FontSize=20,Foreground=Ui.B("#C6D4DF"),MinHeight=26,Margin=new Thickness(0,8,0,0)};
  readonly List<List<Tile>> rows=new();
  readonly List<ScrollViewer> viewers=new();
+ readonly List<string> rowNames=new();
  Tile? active;
  int ri,ci,heroVersion;
  public bool FixedRows;
@@ -65,6 +72,7 @@ public sealed class Shelves:Grid{
   info.Children.Add(title);
   info.Children.Add(meta);
   Children.Add(info);
+  Children.Add(tabs);
   Grid.SetRow(vertical,1);
   vertical.Content=host;
   Children.Add(vertical);
@@ -81,17 +89,27 @@ public sealed class Shelves:Grid{
    logo.Visibility=Visibility.Visible;
   }else title.Visibility=Visibility.Visible;
  }
+ void UpdateTabs(){
+  tabs.Children.Clear();
+  if(rows.Count<2)return;
+  for(int i=0;i<rows.Count;i++){
+   bool on=i==ri;
+   string arrow=i>ri?"\u25bc  ":i<ri?"\u25b2  ":"";
+   var text=new TextBlock{Text=arrow+rowNames[i]+"  "+rows[i].Count,FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=on?Ui.B("#0E141B"):Ui.B("#C6D4DF")};
+   tabs.Children.Add(new Border{CornerRadius=new CornerRadius(16),Padding=new Thickness(16,6,16,6),Margin=new Thickness(10,0,0,0),Background=on?Ui.B("#66C0F4"):Ui.B("#40000000"),Child=text});
+  }
+ }
  public void SetRows(IEnumerable<(string Title,List<Game> Games)> data){
-  host.Children.Clear();rows.Clear();viewers.Clear();active=null;ri=ci=0;
+  host.Children.Clear();rows.Clear();viewers.Clear();rowNames.Clear();tabs.Children.Clear();active=null;ri=ci=0;
   foreach(var (name,games) in data){
    if(games.Count==0)continue;
    var list=new List<Tile>();
    var strip=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(44,0,700,0)};
    foreach(var game in games){var tile=new Tile(game);list.Add(tile);strip.Children.Add(tile);}
    var viewer=new ScrollViewer{Height=200,Margin=new Thickness(0,0,0,34),VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,Focusable=false,Content=strip};
-   host.Children.Add(new TextBlock{Text=name,FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Ui.B("#C6D4DF"),Height=36,Margin=new Thickness(44,0,0,0)});
+   host.Children.Add(new TextBlock{Text=name+"  \u00b7  "+games.Count,FontSize=22,FontWeight=FontWeights.Bold,Foreground=Ui.B(name=="Установленные"?"#9BE564":"#9FB3C8"),Height=36,Margin=new Thickness(44,0,0,0)});
    host.Children.Add(viewer);
-   rows.Add(list);viewers.Add(viewer);
+   rows.Add(list);viewers.Add(viewer);rowNames.Add(name);
   }
   if(rows.Count==0){
    heroVersion++;
@@ -112,9 +130,10 @@ public sealed class Shelves:Grid{
   active=rows[ri][ci];
   active.SetFocus(true);
   var game=active.Game;
-  caption.Text=(game.Installed?"УСТАНОВЛЕНО":"В КОЛЛЕКЦИИ")+" · "+game.Store.ToUpperInvariant();
+  caption.Text=(game.Installed?"УСТАНОВЛЕНО":"В КОЛЛЕКЦИИ")+" \u00b7 "+game.Store.ToUpperInvariant();
   ShowHero(game);
   meta.Text=game.LastPlayed>0?"Последняя активность: "+DateTimeOffset.FromUnixTimeSeconds(game.LastPlayed).LocalDateTime.ToString("d MMMM yyyy"):"";
+  UpdateTabs();
   Scroll();
   Dispatcher.BeginInvoke(new Action(Scroll),DispatcherPriority.Loaded);
   Focused?.Invoke(game);
