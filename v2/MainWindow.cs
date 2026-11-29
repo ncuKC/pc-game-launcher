@@ -585,6 +585,7 @@ public sealed class MainWindow:Window{
   graceUntil=DateTime.Now.AddSeconds(60);
   Topmost=false;
   Native.Lower(this);
+  if(verb=="install")_=CloudSync.ConfirmInstall(id);
  }
  async void RemoveGame(string id){
   syncText.Text="Удаляю игру…";
