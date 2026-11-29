@@ -17,81 +17,66 @@ public sealed class WebPage:Grid{
  const string ImportPath="/my/games/?tab=all";
  const string ApiHost="https://api.steampowered.com/";
  const double Zoom=1.6;
- const double CursorSpeed=1300;
- const double ScrollSpeed=1500;
+ const double CursorSpeed=1000;
+ const double ScrollSpeed=1400;
+ static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
  const string Script="""
 (()=>{
+ const addStyle=()=>{
+  const root=document.head||document.documentElement;
+  if(!root){setTimeout(addStyle,5);return;}
+  const st=document.createElement('style');
+  st.textContent='*,*::before,*::after{cursor:none!important}';
+  root.appendChild(st);
+ };
+ addStyle();
  if(window.top!==window||window.__padInit)return;
  window.__padInit=true;
- let x=Math.round(innerWidth/2),y=Math.round(innerHeight/2);
- try{const s=sessionStorage.getItem('__padPos');if(s){const p=JSON.parse(s);x=Math.min(p[0],innerWidth-2);y=Math.min(p[1],innerHeight-2);}}catch(e){}
+ let x=Math.round(innerWidth/2),y=Math.round(innerHeight/2),hot=false;
+ const sel='a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[onclick],[tabindex]:not([tabindex="-1"])';
  const cursor=document.createElement('div');
  cursor.style.cssText='position:fixed;left:0;top:0;width:30px;height:30px;z-index:2147483647;pointer-events:none;will-change:transform;';
  cursor.innerHTML='<svg width="30" height="30" viewBox="0 0 30 30"><path d="M4 2 L4 23 L9.5 18 L13.5 27 L17.5 25 L13.5 16 L21 16 Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/></svg>';
+ const ring=document.createElement('div');
+ ring.style.cssText='position:fixed;display:none;border:3px solid #66C0F4;border-radius:8px;box-shadow:0 0 16px #66C0F4;pointer-events:none;z-index:2147483645;box-sizing:border-box;';
  const bar=document.createElement('div');
  bar.style.cssText='position:fixed;left:0;right:0;bottom:0;height:46px;background:rgba(0,0,0,.82);color:#fff;font:600 17px Segoe UI,sans-serif;display:flex;align-items:center;padding:0 32px;z-index:2147483646;pointer-events:none;';
- const place=()=>{cursor.style.transform='translate('+x+'px,'+y+'px)';};
- setInterval(()=>{try{sessionStorage.setItem('__padPos',JSON.stringify([x,y]));}catch(e){}},500);
- const attach=()=>{if(document.body){document.body.appendChild(bar);document.body.appendChild(cursor);place();}else requestAnimationFrame(attach);};
+ const place=()=>{cursor.style.transform='translate('+(x-4)+'px,'+(y-2)+'px)';};
+ const attach=()=>{if(document.body){document.body.appendChild(ring);document.body.appendChild(bar);document.body.appendChild(cursor);place();}else setTimeout(attach,10);};
  attach();
  window.__setHint=t=>{bar.textContent=t;};
- const clamp=(v,max)=>Math.min(Math.max(0,v),max);
- const target=()=>document.elementFromPoint(x,y);
- const fire=(el,type)=>el.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y}));
- let lastEl=null;
- const hover=()=>{const el=target();if(el!==lastEl){if(lastEl)fire(lastEl,'mouseout');lastEl=el;if(el)fire(el,'mouseover');}if(el)fire(el,'mousemove');};
- const sel='a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[onclick],[tabindex]:not([tabindex="-1"])';
- let vx=0,vy=0,sv=0,last=performance.now();
- const loop=t=>{
-  const dt=Math.min(0.05,(t-last)/1000);
-  last=t;
-  if(vx||vy){
-   x=clamp(x+vx*dt,innerWidth-2);
-   y=clamp(y+vy*dt,innerHeight-2);
-   if(vy>0&&y>innerHeight-90)scrollBy(0,vy*dt*0.8);
-   if(vy<0&&y<70)scrollBy(0,vy*dt*0.8);
-   place();
-   hover();
-  }
-  if(sv){scrollBy(0,sv*dt);hover();}
-  requestAnimationFrame(loop);
+ const hit=el=>(el&&el.closest)?el.closest(sel):null;
+ const mark=el=>{
+  if(el){
+   const r=el.getBoundingClientRect();
+   ring.style.display='block';
+   ring.style.left=(r.left-3)+'px';
+   ring.style.top=(r.top-3)+'px';
+   ring.style.width=(r.width+6)+'px';
+   ring.style.height=(r.height+6)+'px';
+  }else ring.style.display='none';
+  const h=!!el;
+  if(h!==hot){hot=h;try{chrome.webview.postMessage(h?'H:1':'H:0');}catch(e){}}
  };
- requestAnimationFrame(loop);
+ addEventListener('mousemove',e=>{x=e.clientX;y=e.clientY;place();mark(hit(e.target));},true);
+ addEventListener('scroll',()=>mark(hit(document.elementFromPoint(x,y))),true);
  window.__pad={
-  vel(a,b){vx=a;vy=b;},
-  scrollv(v){sv=v;},
-  nav(dx,dy,step){
+  nav(dx,dy,px,py){
    let best=null,score=1e12;
    for(const el of document.querySelectorAll(sel)){
     const r=el.getBoundingClientRect();
     if(r.width<10||r.height<10||r.bottom<0||r.top>innerHeight||r.right<0||r.left>innerWidth)continue;
     const cx=r.left+r.width/2,cy=r.top+r.height/2;
-    const ex=cx-x,ey=cy-y;
+    const ex=cx-px,ey=cy-py;
     const along=ex*dx+ey*dy;
     if(along<14)continue;
     const across=Math.abs(ex*dy-ey*dx);
     if(across>along*2.2+40)continue;
     const s=along+across*2.5;
-    if(s<score){score=s;best=[cx,cy];}
+    if(s<score){score=s;best=[Math.round(cx),Math.round(cy)];}
    }
-   if(best){x=Math.round(best[0]);y=Math.round(best[1]);}
-   else{
-    x=clamp(x+dx*step,innerWidth-2);
-    y=clamp(y+dy*step,innerHeight-2);
-    if(dy!==0)scrollBy(0,dy*step);
-   }
-   place();
-   hover();
-  },
-  click(){
-   const el=target();
-   if(!el)return;
-   fire(el,'mousedown');
-   fire(el,'mouseup');
-   if(el.focus)el.focus();
-   el.click();
-  },
-  scroll(dy){scrollBy({top:dy,behavior:'smooth'});}
+   return best;
+  }
  };
  window.__importSsr=()=>{
   try{
@@ -165,14 +150,14 @@ public sealed class WebPage:Grid{
 })();
 """;
  WebView2? view;
- bool ready,importing,stickActive;
+ bool ready,importing,stickActive,hot,placed;
  int streak,lastCode,attempt;
- double sentX,sentY,sentS;
+ double px,py,vw=1200,vh=700,wheelAcc,hold;
  string capNote="",apiNote="";
- DateTime lastAt=DateTime.MinValue,sentAt=DateTime.MinValue;
+ DateTime lastAt=DateTime.MinValue,lastTick=DateTime.Now;
  readonly List<string> seen=new();
  readonly HashSet<string> tried=new();
- readonly DispatcherTimer stickTimer=new(){Interval=TimeSpan.FromMilliseconds(20)};
+ readonly DispatcherTimer stickTimer=new(){Interval=TimeSpan.FromMilliseconds(16)};
  readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
  public bool IsOpen{get;private set;}
  public event Action? Closed;
@@ -182,6 +167,8 @@ public sealed class WebPage:Grid{
  public WebPage(){
   Background=Brushes.Black;
   Visibility=Visibility.Collapsed;
+  Cursor=System.Windows.Input.Cursors.None;
+  ForceCursor=true;
   Children.Add(note);
   stickTimer.Tick+=(_,_)=>Poll();
   Accounts.SteamRequested+=()=>Dispatcher.BeginInvoke(new Action(SignIn));
@@ -213,10 +200,46 @@ public sealed class WebPage:Grid{
   double magnitude=Math.Sqrt(fx*fx+fy*fy);
   if(magnitude<dead)return (0,0);
   double norm=Math.Min(1,(magnitude-dead)/(32767.0-dead));
-  double curve=Math.Pow(norm,1.7);
+  double curve=Math.Pow(norm,1.6);
   return (fx/magnitude*curve,fy/magnitude*curve);
  }
+ void Cdp(string json){
+  var core=view?.CoreWebView2;
+  if(core==null)return;
+  try{_=core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",json);}catch{}
+ }
+ void SendMove()=>Cdp(string.Format(Inv,"{{\"type\":\"mouseMoved\",\"x\":{0:0.##},\"y\":{1:0.##},\"button\":\"none\",\"buttons\":0}}",px,py));
+ void Wheel(double delta){
+  wheelAcc+=delta;
+  int whole=(int)wheelAcc;
+  if(whole==0)return;
+  wheelAcc-=whole;
+  Cdp(string.Format(Inv,"{{\"type\":\"mouseWheel\",\"x\":{0:0.##},\"y\":{1:0.##},\"deltaX\":0,\"deltaY\":{2}}}",px,py,whole));
+ }
+ void Click(){
+  Cdp(string.Format(Inv,"{{\"type\":\"mouseMoved\",\"x\":{0:0.##},\"y\":{1:0.##},\"button\":\"none\",\"buttons\":0}}",px,py));
+  Cdp(string.Format(Inv,"{{\"type\":\"mousePressed\",\"x\":{0:0.##},\"y\":{1:0.##},\"button\":\"left\",\"buttons\":1,\"clickCount\":1}}",px,py));
+  Cdp(string.Format(Inv,"{{\"type\":\"mouseReleased\",\"x\":{0:0.##},\"y\":{1:0.##},\"button\":\"left\",\"buttons\":0,\"clickCount\":1}}",px,py));
+ }
+ async void Measure(){
+  try{
+   var core=view?.CoreWebView2;
+   if(core==null)return;
+   var result=await core.ExecuteScriptAsync("[innerWidth,innerHeight]");
+   var size=JsonSerializer.Deserialize<double[]>(result);
+   if(size==null||size.Length!=2||size[0]<100||size[1]<100)return;
+   vw=size[0];
+   vh=size[1];
+   if(!placed){px=vw/2;py=vh/2;placed=true;}
+   px=Math.Clamp(px,0,vw-1);
+   py=Math.Clamp(py,0,vh-1);
+   SendMove();
+  }catch{}
+ }
  void Poll(){
+  var now=DateTime.Now;
+  double dt=Math.Min(0.05,(now-lastTick).TotalSeconds);
+  lastTick=now;
   if(!IsOpen||view?.CoreWebView2==null){stickActive=false;return;}
   var window=Window.GetWindow(this);
   if(window==null||!window.IsActive)return;
@@ -230,21 +253,24 @@ public sealed class WebPage:Grid{
   if(!got){stickActive=false;return;}
   var (lx,ly)=Stick(state.LX,state.LY,7849);
   var (rx,ry)=Stick(state.RX,state.RY,8689);
-  double speed=CursorSpeed;
-  if(state.Left>120)speed*=0.35;
-  if(state.Right>120)speed*=1.7;
-  double vx=Math.Round(lx*speed/10)*10;
-  double vy=Math.Round(-ly*speed/10)*10;
-  double sv=Math.Round(-ry*ScrollSpeed/10)*10;
-  stickActive=lx!=0||ly!=0;
-  bool changed=vx!=sentX||vy!=sentY||sv!=sentS;
-  bool moving=vx!=0||vy!=0||sv!=0;
-  if(!changed&&!(moving&&(DateTime.Now-sentAt).TotalMilliseconds>250))return;
-  sentX=vx;
-  sentY=vy;
-  sentS=sv;
-  sentAt=DateTime.Now;
-  Run(string.Format(CultureInfo.InvariantCulture,"window.__pad&&(window.__pad.vel({0},{1}),window.__pad.scrollv({2}))",vx,vy,sv));
+  double magnitude=Math.Sqrt(lx*lx+ly*ly);
+  stickActive=magnitude>0;
+  if(magnitude>.85)hold=Math.Min(1,hold+dt/.7);
+  else if(magnitude==0)hold=0;
+  double speed=CursorSpeed*(.6+.4*hold);
+  if(state.Left>120)speed*=.35;
+  if(state.Right>120)speed*=1.8;
+  if(hot)speed*=.6;
+  double mx=lx*speed*dt,my=-ly*speed*dt;
+  if(mx!=0||my!=0){
+   px=Math.Clamp(px+mx,0,vw-1);
+   py=Math.Clamp(py+my,0,vh-1);
+   SendMove();
+   if(my>0&&py>vh-80)Wheel(my*.9);
+   else if(my<0&&py<70)Wheel(my*.9);
+  }
+  double scroll=-ry*ScrollSpeed*dt;
+  if(scroll!=0)Wheel(scroll);
  }
  public void SignIn(){
   if(IsOpen)return;
@@ -274,6 +300,8 @@ public sealed class WebPage:Grid{
   note.Visibility=Visibility.Collapsed;
   if(view!=null&&Math.Abs(view.ZoomFactor-Zoom)>0.01)view.ZoomFactor=Zoom;
   _=core.ExecuteScriptAsync("window.__setHint&&window.__setHint("+JsonSerializer.Serialize(Hint())+")");
+  Measure();
+  _=Task.Delay(900).ContinueWith(_=>Dispatcher.BeginInvoke(new Action(Measure)));
   if(!importing)return;
   if(!Uri.TryCreate(core.Source,UriKind.Absolute,out var uri))return;
   if(uri.Host!="steamcommunity.com"||!uri.AbsolutePath.Contains("/games"))return;
@@ -356,6 +384,8 @@ public sealed class WebPage:Grid{
  }
  void OnMessage(string text){
   if(text=="close")Close();
+  else if(text=="H:1")hot=true;
+  else if(text=="H:0")hot=false;
   else if(text.StartsWith("T:")&&importing)ImportApi(text.Substring(2));
   else if(text.StartsWith("J:")&&importing){
    int count=OwnedGames.ImportJson(text.Substring(2));
@@ -366,7 +396,7 @@ public sealed class WebPage:Grid{
  }
  async Task Setup(){
   if(view==null){
-   view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=Path.Combine(Library.Root,"webview")}};
+   view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=Path.Combine(Library.Root,"webview")},Cursor=System.Windows.Input.Cursors.None,ForceCursor=true};
    Children.Add(view);
   }
   if(ready)return;
@@ -393,12 +423,16 @@ public sealed class WebPage:Grid{
   Visibility=Visibility.Visible;
   note.Text="Загрузка страницы…";
   note.Visibility=Visibility.Visible;
-  sentX=sentY=sentS=0;
+  hot=false;
+  hold=0;
+  placed=false;
+  lastTick=DateTime.Now;
   stickTimer.Start();
   try{
    await Setup();
    if(!IsOpen)return;
    view!.CoreWebView2.Navigate(url);
+   view.Focus();
   }catch(Exception ex){
    Close();
    Failed?.Invoke(ex.Message);
@@ -417,6 +451,24 @@ public sealed class WebPage:Grid{
  void Run(string script){
   if(view?.CoreWebView2!=null)_=view.CoreWebView2.ExecuteScriptAsync(script);
  }
+ async void Nav(int dx,int dy,int step){
+  var core=view?.CoreWebView2;
+  if(core==null)return;
+  double[]? target=null;
+  try{
+   var result=await core.ExecuteScriptAsync(string.Format(Inv,"window.__pad?window.__pad.nav({0},{1},{2},{3}):null",dx,dy,px,py));
+   target=JsonSerializer.Deserialize<double[]>(result);
+  }catch{}
+  if(target!=null&&target.Length==2){
+   px=Math.Clamp(target[0],0,vw-1);
+   py=Math.Clamp(target[1],0,vh-1);
+  }else{
+   px=Math.Clamp(px+dx*step,0,vw-1);
+   py=Math.Clamp(py+dy*step,0,vh-1);
+   if(dy!=0)Wheel(dy*step);
+  }
+  SendMove();
+ }
  public void Press(int code){
   if(view?.CoreWebView2==null){
    if(code==1||code==3||code==6)Close();
@@ -431,13 +483,13 @@ public sealed class WebPage:Grid{
   }
   int step=Math.Min(90+streak*40,420);
   switch(code){
-   case 11:Run("window.__pad&&window.__pad.nav(0,-1,"+step+")");break;
-   case 12:Run("window.__pad&&window.__pad.nav(0,1,"+step+")");break;
-   case 13:Run("window.__pad&&window.__pad.nav(-1,0,"+step+")");break;
-   case 14:Run("window.__pad&&window.__pad.nav(1,0,"+step+")");break;
-   case 0:Run("window.__pad&&window.__pad.click()");break;
-   case 9:Run("window.__pad&&window.__pad.scroll(-700)");break;
-   case 10:Run("window.__pad&&window.__pad.scroll(700)");break;
+   case 11:Nav(0,-1,step);break;
+   case 12:Nav(0,1,step);break;
+   case 13:Nav(-1,0,step);break;
+   case 14:Nav(1,0,step);break;
+   case 0:Click();break;
+   case 9:Wheel(-700);break;
+   case 10:Wheel(700);break;
    case 1:
     Close();
     break;
