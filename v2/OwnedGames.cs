@@ -51,13 +51,27 @@ public static class OwnedGames{
    return list.Count>0?list:null;
   }catch{return null;}
  }
- public static int ImportXml(string text){
+ static int Save(List<Item> list){
+  if(list.Count==0)return 0;
   try{
-   var list=Parse(XDocument.Parse(text));
-   if(list.Count==0)return 0;
    Directory.CreateDirectory(Library.Root);
    File.WriteAllText(SessionFile,JsonSerializer.Serialize(new Saved{When=DateTime.Now,Games=list}));
    return list.Count;
+  }catch{return 0;}
+ }
+ public static int ImportXml(string text){
+  try{return Save(Parse(XDocument.Parse(text)));}catch{return 0;}
+ }
+ public static int ImportJson(string json){
+  try{
+   using var doc=JsonDocument.Parse(json);
+   var list=new List<Item>();
+   foreach(var entry in doc.RootElement.EnumerateArray()){
+    var id=entry.TryGetProperty("appid",out var appid)?appid.ToString():"";
+    var name=entry.TryGetProperty("name",out var title)?title.GetString()??"":"";
+    if(id.Length>0&&name.Length>0)list.Add(new Item{Id=id,Name=name});
+   }
+   return Save(list);
   }catch{return 0;}
  }
  static List<Item> Session(){

@@ -87,6 +87,17 @@ public sealed class SideMenu:Border{
   autostart=Add("","\ue713",ToggleAutostart);
   Add("Проверить обновления","\ue895",Check);
   Add("Обновить лаунчер и перезапустить","\ue896",Install);
+  Add("Перезапустить лаунчер","\ue117",()=>{
+   try{
+    var exe=Environment.ProcessPath;
+    if(!string.IsNullOrEmpty(exe)){
+     var args="/c ping -n 3 127.0.0.1 >nul & start \"\" \""+exe+"\"";
+     Process.Start(new ProcessStartInfo("cmd.exe",args){CreateNoWindow=true,UseShellExecute=false});
+    }
+   }catch{}
+   quit();
+   return Task.CompletedTask;
+  });
   restart=Add("Перезагрузить ПК","\ue72c",()=>Power(restart!,"/r"),true);
   shutdown=Add("Выключить ПК","\ue7e8",()=>Power(shutdown!,"/s"),true);
   Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;});

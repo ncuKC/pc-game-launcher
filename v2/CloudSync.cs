@@ -6,26 +6,28 @@ public static class CloudSync{
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
  [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
- static bool SteamInFront(){
+ [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window,int command);
+ static IntPtr SteamWindow(){
   try{
-   GetWindowThreadProcessId(GetForegroundWindow(),out var pid);
-   if(pid==0||pid==Environment.ProcessId)return false;
+   var window=GetForegroundWindow();
+   GetWindowThreadProcessId(window,out var pid);
+   if(pid==0||pid==Environment.ProcessId)return IntPtr.Zero;
    using var process=Process.GetProcessById((int)pid);
-   return process.ProcessName.StartsWith("steam",StringComparison.OrdinalIgnoreCase);
-  }catch{return false;}
+   return process.ProcessName.StartsWith("steam",StringComparison.OrdinalIgnoreCase)?window:IntPtr.Zero;
+  }catch{return IntPtr.Zero;}
  }
  static void Key(byte key,bool up)=>keybd_event(key,0,up?2u:0u,UIntPtr.Zero);
  public static async Task<bool> Force(string id){
   try{Clipboard.SetText("cloud_sync_up "+id);}catch{return false;}
   try{Process.Start(new ProcessStartInfo("steam://open/console"){UseShellExecute=true});}catch{return false;}
-  bool front=false;
-  for(int i=0;i<16&&!front;i++){
+  var window=IntPtr.Zero;
+  for(int i=0;i<16&&window==IntPtr.Zero;i++){
    await Task.Delay(500);
-   front=SteamInFront();
+   window=SteamWindow();
   }
-  if(!front)return false;
+  if(window==IntPtr.Zero)return false;
   await Task.Delay(1000);
-  if(!SteamInFront())return false;
+  if(SteamWindow()==IntPtr.Zero)return false;
   Key(0x11,false);
   Key(0x56,false);
   Key(0x56,true);
@@ -33,6 +35,8 @@ public static class CloudSync{
   await Task.Delay(250);
   Key(0x0D,false);
   Key(0x0D,true);
+  await Task.Delay(1500);
+  ShowWindow(window,6);
   return true;
  }
 }
