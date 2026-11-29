@@ -10,7 +10,7 @@ public static class SteamUninstall{
   }
   return map;
  }
- static List<string> Folders(){
+ public static List<string> Folders(){
   var steam=SteamPath();
   var folders=new List<string>{Path.Combine(steam,"steamapps")};
   var vdf=Path.Combine(steam,"steamapps","libraryfolders.vdf");
@@ -24,6 +24,14 @@ public static class SteamUninstall{
    }
   }
   return folders;
+ }
+ public static bool ManifestExists(string id){
+  try{
+   foreach(var folder in Folders()){
+    if(File.Exists(Path.Combine(folder,"appmanifest_"+id+".acf")))return true;
+   }
+  }catch{}
+  return false;
  }
  public static (bool Ok,string Message) Delete(string id){
   try{

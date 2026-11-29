@@ -21,6 +21,10 @@ public static class CloudSync{
   try{return Convert.ToInt64(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0));}catch{return 0;}
  }
  static void Key(byte key,bool up)=>keybd_event(key,0,up?2u:0u,UIntPtr.Zero);
+ static void Enter(){
+  Key(0x0D,false);
+  Key(0x0D,true);
+ }
  public static async Task<bool> ConfirmDialog(){
   var window=IntPtr.Zero;
   for(int i=0;i<24&&window==IntPtr.Zero;i++){
@@ -30,8 +34,7 @@ public static class CloudSync{
   if(window==IntPtr.Zero)return false;
   await Task.Delay(1500);
   if(SteamWindow()==IntPtr.Zero)return false;
-  Key(0x0D,false);
-  Key(0x0D,true);
+  Enter();
   return true;
  }
  public static async Task<bool> ConfirmLaunch(){
@@ -42,11 +45,26 @@ public static class CloudSync{
    await Task.Delay(1500);
    if(RunningApp()!=0)return false;
    if(SteamWindow()==IntPtr.Zero)continue;
-   Key(0x0D,false);
-   Key(0x0D,true);
+   Enter();
    return true;
   }
   return false;
+ }
+ public static async Task<bool> ConfirmInstall(string id){
+  if(SteamUninstall.ManifestExists(id))return true;
+  int presses=0;
+  for(int i=0;i<80&&presses<4;i++){
+   await Task.Delay(500);
+   if(SteamUninstall.ManifestExists(id))return true;
+   if(SteamWindow()==IntPtr.Zero)continue;
+   await Task.Delay(1500);
+   if(SteamUninstall.ManifestExists(id))return true;
+   if(SteamWindow()==IntPtr.Zero)continue;
+   Enter();
+   presses++;
+   await Task.Delay(1500);
+  }
+  return SteamUninstall.ManifestExists(id);
  }
  public static async Task<bool> Force(string id){
   try{Clipboard.SetText("cloud_sync_up "+id);}catch{return false;}
@@ -64,8 +82,7 @@ public static class CloudSync{
   Key(0x56,true);
   Key(0x11,true);
   await Task.Delay(250);
-  Key(0x0D,false);
-  Key(0x0D,true);
+  Enter();
   await Task.Delay(1500);
   ShowWindow(window,6);
   return true;
