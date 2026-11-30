@@ -1,10 +1,11 @@
 using System.Net.NetworkInformation;
 namespace ConsoleLauncher;
-public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed);
+public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed,long Done=0,long Total=0);
 public static class Downloads{
  const long ActiveFlags=256|512|1024|262144|524288|1048576|2097152|4194304;
  static long lastNet;
  static DateTime lastNetAt=DateTime.MinValue;
+ static readonly Dictionary<string,double> Accrued=new();
  static Dictionary<string,string> Fields(string text){
   var map=new Dictionary<string,string>();
   foreach(var line in text.Split('\n')){
@@ -25,21 +26,25 @@ public static class Downloads{
   }catch{}
   return total;
  }
- static double NetSpeed(){
+ static (double Speed,double Delta) Net(){
   var now=DateTime.Now;
   long bytes=NetBytes();
-  double speed=0;
+  double speed=0,delta=0;
   if(lastNetAt!=DateTime.MinValue){
    var seconds=(now-lastNetAt).TotalSeconds;
-   if(seconds>.5)speed=Math.Max(0,(bytes-lastNet)/seconds);
+   if(seconds>.5){
+    delta=Math.Max(0,bytes-lastNet);
+    speed=delta/seconds;
+   }else return (0,0);
   }
   lastNet=bytes;
   lastNetAt=now;
-  return speed;
+  return (speed,delta);
  }
+ sealed record Raw(string Id,string Name,long Total,long Done,bool Paused);
  public static List<DownloadInfo> Scan(){
-  var result=new List<DownloadInfo>();
-  double network=NetSpeed();
+  var raws=new List<Raw>();
+  var (speed,delta)=Net();
   try{
    foreach(var folder in SteamUninstall.Folders()){
     string[] files;
@@ -54,14 +59,23 @@ public static class Downloads{
       if((flags&ActiveFlags)==0)continue;
       if(!map.TryGetValue("appid",out var id)||id.Length==0)continue;
       string name=map.TryGetValue("name",out var title)&&title.Length>0?title:id;
-      long total=Number(map,"BytesToDownload"),done=Number(map,"BytesDownloaded");
-      int percent=total>0?(int)Math.Clamp(done*100/total,0,99):-1;
-      bool paused=(flags&512)!=0;
-      result.Add(new DownloadInfo(id,paused?name+" (на паузе)":name,percent,paused?0:network));
+      raws.Add(new Raw(id,name,Number(map,"BytesToDownload"),Number(map,"BytesDownloaded"),(flags&512)!=0));
      }catch{}
     }
    }
   }catch{}
+  var ids=raws.Select(item=>item.Id).ToHashSet();
+  foreach(var key in Accrued.Keys.ToList())if(!ids.Contains(key))Accrued.Remove(key);
+  int running=raws.Count(item=>!item.Paused);
+  var result=new List<DownloadInfo>();
+  foreach(var item in raws){
+   Accrued.TryAdd(item.Id,0);
+   if(!item.Paused&&running>0)Accrued[item.Id]+=delta/running;
+   double estimate=Math.Max(item.Done,Accrued[item.Id]);
+   if(item.Total>0)estimate=Math.Min(estimate,item.Total*0.99);
+   int percent=item.Total>0?(int)Math.Clamp(estimate*100/item.Total,0,99):-1;
+   result.Add(new DownloadInfo(item.Id,item.Paused?item.Name+" (на паузе)":item.Name,percent,item.Paused?0:speed,(long)estimate,item.Total));
+  }
   return result;
  }
 }
