@@ -99,6 +99,7 @@ public sealed class MainWindow:Window{
  List<int> sectionIds=new();
  List<ImageSource> slides=new();
  List<DownloadInfo> downloadItems=new();
+ HashSet<string> lastDownloadIds=new();
  int tab,version,comboTicks,filter,sort=1,letterIndex,watchTicks,source,slideIndex,superviseTicks,styleTicks,dirTicks,saverToken,galleryIndex,shotToken,fastTicks,downloadTicks;
  bool reverse,watchSeen,inDetails,favChanged,userMinimized,dirSeen,folderBusy,splashing=true,saver,saverFlip,returning,detailUpdate,dialogPending,cloudBusy,downloadBusy,downloadExpanded;
  string? watchId,watchDir,lastSteamId,armedUninstall,dialogId;
@@ -1077,6 +1078,13 @@ public sealed class MainWindow:Window{
  string DownloadName(DownloadInfo item)=>games.FirstOrDefault(game=>game.Id==item.Id)?.Name??item.Name;
  void ShowDownloads(List<DownloadInfo> list){
   downloadItems=list;
+  var ids=list.Select(entry=>entry.Id).ToHashSet();
+  bool finished=lastDownloadIds.Any(id=>!ids.Contains(id));
+  lastDownloadIds=ids;
+  if(finished){
+   RefreshGames();
+   _=Task.Delay(5000).ContinueWith(_=>Dispatcher.BeginInvoke(new Action(RefreshGames)));
+  }
   if(list.Count==0){
    downloadToast.Visibility=Visibility.Collapsed;
    return;
