@@ -133,7 +133,12 @@ public static class CloudSync{
   return true;
  }
  public static async Task<bool> ConfirmInstall(string id){
-  if(SteamUninstall.ManifestExists(id))return true;
+  if(SteamUninstall.ManifestExists(id)){
+   if(SteamUninstall.CleanStale(id))return true;
+   if(SteamUninstall.ManifestExists(id))return true;
+   await Task.Delay(700);
+   try{Process.Start(new ProcessStartInfo("steam://install/"+id){UseShellExecute=true});}catch{}
+  }
   await Dialogs(()=>SteamUninstall.ManifestExists(id),180);
   return SteamUninstall.ManifestExists(id);
  }
