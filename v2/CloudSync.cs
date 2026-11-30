@@ -148,6 +148,37 @@ public static class CloudSync{
   await Dialogs(()=>RunningApp()!=0,40);
   return true;
  }
+ public static async Task<bool> Uninstall(string id){
+  Func<bool> done=()=>!SteamUninstall.ManifestExists(id);
+  if(done())return true;
+  var seen=new HashSet<IntPtr>(SteamWindows());
+  Open("steam://uninstall/"+id);
+  var window=await NewWindow(seen,done,8);
+  if(window==IntPtr.Zero)return done();
+  await Task.Delay(900);
+  if(done())return true;
+  Focus(window);
+  await Task.Delay(400);
+  Enter();
+  for(int i=0;i<24;i++){
+   await Task.Delay(500);
+   if(done())return true;
+  }
+  if(IsWindow(window)){
+   int cx=640,cy=360;
+   if(GetWindowRect(window,out var rect)){
+    cx=(rect.Left+rect.Right)/2;
+    cy=(rect.Top+rect.Bottom)/2;
+   }
+   var handle=window;
+   PadMouse.Start(()=>IsWindow(handle)&&!done(),90,cx,cy);
+  }
+  for(int i=0;i<180;i++){
+   await Task.Delay(500);
+   if(done())return true;
+  }
+  return done();
+ }
  public static async Task<bool> ConfirmInstall(string id){
   if(SteamUninstall.ManifestExists(id)){
    if(SteamUninstall.CleanStale(id))return true;
