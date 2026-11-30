@@ -51,7 +51,7 @@ public static class SteamUninstall{
     long flags=Number(fields,"StateFlags"),total=Number(fields,"BytesToDownload"),done=Number(fields,"BytesDownloaded");
     bool recent=(DateTime.Now-File.GetLastWriteTime(manifest)).TotalMinutes<3;
     Log("install check "+id+" flags="+flags+" done="+done+"/"+total+" recent="+recent);
-    if(flags==4)continue;
+    if((flags&4)!=0)continue;
     if(recent&&(total==0||done<total)){active=true;continue;}
     try{File.Delete(manifest);Log("stale manifest removed");}catch(Exception ex){Log("stale manifest: "+ex.Message);}
    }

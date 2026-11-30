@@ -2,7 +2,7 @@ using System.Net.NetworkInformation;
 namespace ConsoleLauncher;
 public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed);
 public static class Downloads{
- const long ActiveFlags=256|1024|262144|524288|1048576|2097152|4194304;
+ const long ActiveFlags=256|512|1024|262144|524288|1048576|2097152|4194304;
  static long lastNet;
  static DateTime lastNetAt=DateTime.MinValue;
  static Dictionary<string,string> Fields(string text){
@@ -56,7 +56,8 @@ public static class Downloads{
       string name=map.TryGetValue("name",out var title)&&title.Length>0?title:id;
       long total=Number(map,"BytesToDownload"),done=Number(map,"BytesDownloaded");
       int percent=total>0?(int)Math.Clamp(done*100/total,0,99):-1;
-      result.Add(new DownloadInfo(id,name,percent,network));
+      bool paused=(flags&512)!=0;
+      result.Add(new DownloadInfo(id,paused?name+" (на паузе)":name,percent,paused?0:network));
      }catch{}
     }
    }
