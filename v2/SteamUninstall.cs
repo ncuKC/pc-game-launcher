@@ -10,6 +10,7 @@ public static class SteamUninstall{
   }
   return map;
  }
+ static long Number(Dictionary<string,string> map,string key)=>map.TryGetValue(key,out var value)&&long.TryParse(value,out var number)?number:0;
  static void Log(string text){
   try{
    var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ConsoleLauncher");
@@ -39,6 +40,23 @@ public static class SteamUninstall{
    }
   }catch{}
   return false;
+ }
+ public static bool CleanStale(string id){
+  bool active=false;
+  try{
+   foreach(var folder in Folders()){
+    var manifest=Path.Combine(folder,"appmanifest_"+id+".acf");
+    if(!File.Exists(manifest))continue;
+    var fields=Fields(File.ReadAllText(manifest));
+    long flags=Number(fields,"StateFlags"),total=Number(fields,"BytesToDownload"),done=Number(fields,"BytesDownloaded");
+    bool recent=(DateTime.Now-File.GetLastWriteTime(manifest)).TotalMinutes<3;
+    Log("install check "+id+" flags="+flags+" done="+done+"/"+total+" recent="+recent);
+    if(flags==4)continue;
+    if(recent&&(total==0||done<total)){active=true;continue;}
+    try{File.Delete(manifest);Log("stale manifest removed");}catch(Exception ex){Log("stale manifest: "+ex.Message);}
+   }
+  }catch(Exception ex){Log("clean error: "+ex.Message);}
+  return active;
  }
  static void StripReadOnly(string dir){
   try{
