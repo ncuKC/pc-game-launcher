@@ -618,13 +618,27 @@ public sealed class MainWindow:Window{
   _=CloudSync.PointAtSteam();
  }
  async void RemoveGame(string id){
-  syncText.Text="Удаляю игру…";
+  syncText.Text="Удаляю игру через Steam…";
   syncText.Foreground=Brushes.White;
   syncToast.Visibility=Visibility.Visible;
   noteUntil=DateTime.Now.AddSeconds(300);
-  var (ok,message)=await Task.Run(()=>SteamUninstall.Delete(id));
+  dialogPending=true;
+  dialogId=null;
+  graceUntil=DateTime.Now.AddSeconds(300);
+  Topmost=false;
+  Native.Lower(this);
+  bool ok=false;
+  try{ok=await CloudSync.Uninstall(id);}catch{}
+  PadMouse.Stop();
+  string message="Игра удалена через Steam";
+  if(!ok){
+   var result=await Task.Run(()=>SteamUninstall.Delete(id));
+   message=result.Message;
+   if(result.Ok)message+=". Если Steam ещё показывает игру установленной, перезапустите Steam";
+  }
+  graceUntil=DateTime.Now.AddSeconds(2);
   syncText.Text=message;
-  noteUntil=DateTime.Now.AddSeconds(8);
+  noteUntil=DateTime.Now.AddSeconds(10);
   RefreshGames();
  }
  void UpdateGame(Game game){
