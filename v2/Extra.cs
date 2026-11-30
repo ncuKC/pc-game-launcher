@@ -223,7 +223,13 @@ public static class Extra{
    string tone="#C8F59B";
    int progress=-1;
    bool update=false;
-   if((flags&512)!=0){state="Обновление на паузе";tone="#FFB347";}
+   if((flags&512)!=0){
+    int value=toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0;
+    progress=toDownload>0?value:-1;
+    state="Обновление на паузе"+(toDownload>0?": "+value+"%":"");
+    tone="#FFB347";
+    update=true;
+   }
    else if((flags&(256|1048576))!=0){
     int value=toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0;
     progress=value;
