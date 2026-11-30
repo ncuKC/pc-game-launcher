@@ -61,6 +61,9 @@ public static class CloudSync{
   Key(0x0D,false);
   Key(0x0D,true);
  }
+ static void Open(string url){
+  try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch{}
+ }
  static void Focus(IntPtr window){
   try{
    var foreground=GetForegroundWindow();
@@ -75,6 +78,29 @@ public static class CloudSync{
    if(other!=0&&other!=mine)AttachThreadInput(mine,other,false);
   }catch{}
  }
+ static async Task Handle(IntPtr target,Func<bool> done){
+  await Task.Delay(800);
+  if(done()||!IsWindow(target))return;
+  Focus(target);
+  await Task.Delay(250);
+  int cx=640,cy=360;
+  if(GetWindowRect(target,out var rect)){
+   cx=(rect.Left+rect.Right)/2;
+   cy=(rect.Top+rect.Bottom)/2;
+  }
+  var handle=target;
+  PadMouse.Start(()=>IsWindow(handle)&&!done(),180,cx,cy);
+ }
+ static async Task<IntPtr> NewWindow(HashSet<IntPtr> seen,Func<bool> done,int seconds){
+  for(int i=0;i<seconds*2;i++){
+   await Task.Delay(500);
+   if(done())return IntPtr.Zero;
+   foreach(var window in SteamWindows()){
+    if(!seen.Contains(window)){seen.Add(window);return window;}
+   }
+  }
+  return IntPtr.Zero;
+ }
  static async Task Dialogs(Func<bool> done,int seconds){
   var seen=new HashSet<IntPtr>(SteamWindows());
   for(int i=0;i<seconds*2;i++){
@@ -87,17 +113,7 @@ public static class CloudSync{
    }
    if(target==IntPtr.Zero)continue;
    seen.Add(target);
-   await Task.Delay(800);
-   if(done()||!IsWindow(target))continue;
-   Focus(target);
-   await Task.Delay(250);
-   int cx=640,cy=360;
-   if(GetWindowRect(target,out var rect)){
-    cx=(rect.Left+rect.Right)/2;
-    cy=(rect.Top+rect.Bottom)/2;
-   }
-   var handle=target;
-   PadMouse.Start(()=>IsWindow(handle)&&!done(),180,cx,cy);
+   await Handle(target,done);
   }
  }
  public static async Task<bool> PointAtSteam(){
@@ -137,10 +153,24 @@ public static class CloudSync{
    if(SteamUninstall.CleanStale(id))return true;
    if(SteamUninstall.ManifestExists(id))return true;
    await Task.Delay(700);
-   try{Process.Start(new ProcessStartInfo("steam://install/"+id){UseShellExecute=true});}catch{}
+   Open("steam://install/"+id);
   }
-  await Dialogs(()=>SteamUninstall.ManifestExists(id),180);
-  return SteamUninstall.ManifestExists(id);
+  Func<bool> done=()=>SteamUninstall.ManifestExists(id);
+  var seen=new HashSet<IntPtr>(SteamWindows());
+  var window=await NewWindow(seen,done,7);
+  if(window==IntPtr.Zero&&!done()){
+   Open("steam://rungameid/"+id);
+   window=await NewWindow(seen,done,7);
+  }
+  if(window==IntPtr.Zero&&!done()){
+   Open("steam://nav/games/details/"+id);
+   await PointAtSteam();
+   await Dialogs(done,180);
+   return done();
+  }
+  if(window!=IntPtr.Zero)await Handle(window,done);
+  await Dialogs(done,180);
+  return done();
  }
  public static async Task<bool> Force(string id){
   try{Clipboard.SetText("cloud_sync_up "+id);}catch{return false;}
