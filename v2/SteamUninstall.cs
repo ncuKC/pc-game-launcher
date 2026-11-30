@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class SteamUninstall{
+ const long BusyFlags=256|512|1024|262144|524288|1048576|2097152|4194304;
  static string SteamPath()=>Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Steam");
  static Dictionary<string,string> Fields(string text){
   var map=new Dictionary<string,string>();
@@ -51,6 +52,7 @@ public static class SteamUninstall{
     long flags=Number(fields,"StateFlags"),total=Number(fields,"BytesToDownload"),done=Number(fields,"BytesDownloaded");
     bool recent=(DateTime.Now-File.GetLastWriteTime(manifest)).TotalMinutes<3;
     Log("install check "+id+" flags="+flags+" done="+done+"/"+total+" recent="+recent);
+    if((flags&BusyFlags)!=0){active=true;continue;}
     if((flags&4)!=0)continue;
     if(recent&&(total==0||done<total)){active=true;continue;}
     try{File.Delete(manifest);Log("stale manifest removed");}catch(Exception ex){Log("stale manifest: "+ex.Message);}

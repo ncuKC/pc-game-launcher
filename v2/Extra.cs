@@ -226,17 +226,17 @@ public static class Extra{
    if((flags&512)!=0){
     int value=toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0;
     progress=toDownload>0?value:-1;
-    state="Обновление на паузе"+(toDownload>0?": "+value+"%":"");
+    state="Загрузка на паузе"+(toDownload>0?": "+value+"%":"");
     tone="#FFB347";
     update=true;
    }
-   else if((flags&(256|1048576))!=0){
+   else if((flags&(256|1024|262144|524288|1048576))!=0){
     int value=toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0;
-    progress=value;
-    state="Загрузка: "+value+"%";
+    progress=toDownload>0?value:-1;
+    state="Загрузка"+(toDownload>0?": "+value+"%":"");
     tone="#66C0F4";
    }
-   else if((flags&2097152)!=0){state="Установка обновления";tone="#66C0F4";}
+   else if((flags&(2097152|4194304))!=0){state="Установка обновления";tone="#66C0F4";}
    else if((flags&2)!=0){state="Доступно обновление";tone="#FFB347";update=true;}
    else if((flags&4)!=0)state="Актуальна";
    else{state="Не готова";tone="#FF7A7A";}
