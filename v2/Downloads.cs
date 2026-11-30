@@ -2,6 +2,7 @@ using System.Net.NetworkInformation;
 namespace ConsoleLauncher;
 public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed);
 public static class Downloads{
+ const long ActiveFlags=256|1024|262144|524288|1048576|2097152|4194304;
  static long lastNet;
  static DateTime lastNetAt=DateTime.MinValue;
  static Dictionary<string,string> Fields(string text){
@@ -41,31 +42,22 @@ public static class Downloads{
   double network=NetSpeed();
   try{
    foreach(var folder in SteamUninstall.Folders()){
-    var root=Path.Combine(folder,"downloading");
-    if(!Directory.Exists(root))continue;
-    foreach(var dir in Directory.GetDirectories(root)){
-     var id=Path.GetFileName(dir);
-     if(id.Length==0||!id.All(char.IsDigit))continue;
-     var manifest=Path.Combine(folder,"appmanifest_"+id+".acf");
-     if(!File.Exists(manifest))continue;
-     string name=id;
-     long total=0,done=0,flags=0;
+    string[] files;
+    try{files=Directory.GetFiles(folder,"appmanifest_*.acf");}catch{continue;}
+    foreach(var manifest in files){
      try{
       string text;
       using(var stream=new FileStream(manifest,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
       using(var reader=new StreamReader(stream))text=reader.ReadToEnd();
       var map=Fields(text);
-      if(map.TryGetValue("name",out var title)&&title.Length>0)name=title;
-      total=Number(map,"BytesToDownload");
-      done=Number(map,"BytesDownloaded");
-      flags=Number(map,"StateFlags");
-     }catch{continue;}
-     if(flags==4)continue;
-     if(total>0&&done>=total)continue;
-     bool recent=(DateTime.Now-File.GetLastWriteTime(manifest)).TotalMinutes<3;
-     if(!recent&&network<524288)continue;
-     int percent=total>0?(int)Math.Clamp(done*100/total,0,99):-1;
-     result.Add(new DownloadInfo(id,name,percent,network));
+      long flags=Number(map,"StateFlags");
+      if((flags&ActiveFlags)==0)continue;
+      if(!map.TryGetValue("appid",out var id)||id.Length==0)continue;
+      string name=map.TryGetValue("name",out var title)&&title.Length>0?title:id;
+      long total=Number(map,"BytesToDownload"),done=Number(map,"BytesDownloaded");
+      int percent=total>0?(int)Math.Clamp(done*100/total,0,99):-1;
+      result.Add(new DownloadInfo(id,name,percent,network));
+     }catch{}
     }
    }
   }catch{}
