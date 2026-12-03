@@ -8,9 +8,14 @@ public static class CloudSync{
  delegate bool EnumProc(IntPtr window,IntPtr param);
  [StructLayout(LayoutKind.Sequential)]
  struct Rect{public int Left,Top,Right,Bottom;}
+ [StructLayout(LayoutKind.Sequential)]
+ struct Pt{public int X,Y;}
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
  [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+ [DllImport("user32.dll")] static extern void mouse_event(uint flags,int dx,int dy,int data,UIntPtr extra);
+ [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] static extern bool GetCursorPos(out Pt point);
  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window,int command);
  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback,IntPtr param);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -155,25 +160,28 @@ public static class CloudSync{
   Open("steam://uninstall/"+id);
   var window=await NewWindow(seen,done,8);
   if(window==IntPtr.Zero)return done();
-  await Task.Delay(900);
+  await Task.Delay(700);
   if(done())return true;
   Focus(window);
-  await Task.Delay(500);
+  await Task.Delay(300);
+  int tx=640,ty=360;
+  if(GetWindowRect(window,out var rect)){
+   tx=rect.Left+(int)((rect.Right-rect.Left)*0.26);
+   ty=rect.Top+(int)((rect.Bottom-rect.Top)*0.81);
+  }
+  var handle=window;
+  PadMouse.Start(()=>IsWindow(handle)&&!done(),150,tx,ty);
+  await Task.Delay(600);
   Enter();
-  for(int i=0;i<24;i++){
+  for(int i=0;i<6;i++){
    await Task.Delay(500);
-   if(done())return true;
+   if(done()||!IsWindow(window))break;
   }
-  if(IsWindow(window)){
-   int cx=640,cy=360;
-   if(GetWindowRect(window,out var rect)){
-    cx=(rect.Left+rect.Right)/2;
-    cy=(rect.Top+rect.Bottom)/2;
-   }
-   var handle=window;
-   PadMouse.Start(()=>IsWindow(handle)&&!done(),90,cx,cy);
+  if(!done()&&IsWindow(window)&&GetCursorPos(out var at)&&Math.Abs(at.X-tx)<50&&Math.Abs(at.Y-ty)<30){
+   mouse_event(0x0002,0,0,0,UIntPtr.Zero);
+   mouse_event(0x0004,0,0,0,UIntPtr.Zero);
   }
-  for(int i=0;i<180;i++){
+  for(int i=0;i<240;i++){
    await Task.Delay(500);
    if(done())return true;
   }
