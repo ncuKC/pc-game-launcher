@@ -69,8 +69,8 @@ public static class CloudSync{
    var foreground=GetForegroundWindow();
    uint other=GetWindowThreadProcessId(foreground,out _);
    uint mine=GetCurrentThreadId();
-   Key(0x12,false);
-   Key(0x12,true);
+   Key(0x87,false);
+   Key(0x87,true);
    if(other!=0&&other!=mine)AttachThreadInput(mine,other,true);
    ShowWindow(window,9);
    BringWindowToTop(window);
@@ -158,7 +158,7 @@ public static class CloudSync{
   await Task.Delay(900);
   if(done())return true;
   Focus(window);
-  await Task.Delay(400);
+  await Task.Delay(500);
   Enter();
   for(int i=0;i<24;i++){
    await Task.Delay(500);
