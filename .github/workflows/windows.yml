@@ -37,7 +37,22 @@ jobs:
       - name: Include SDL3 runtime and license
         shell: pwsh
         run: |
-          Invoke-WebRequest 'https://libsdl.org/release/SDL3-3.2.26-win32-x64.zip' -OutFile sdl.zip
+          $urls = @('https://libsdl.org/release/SDL3-3.2.26-win32-x64.zip', 'https://github.com/libsdl-org/SDL/releases/download/release-3.2.26/SDL3-3.2.26-win32-x64.zip')
+          $ok = $false
+          foreach ($attempt in 1..3) {
+            foreach ($url in $urls) {
+              try {
+                Invoke-WebRequest $url -OutFile sdl.zip -TimeoutSec 60
+                $ok = $true
+                break
+              } catch {
+                Write-Host "Download failed: $url $($_.Exception.Message)"
+              }
+            }
+            if ($ok) { break }
+            Start-Sleep -Seconds (5 * $attempt)
+          }
+          if (!$ok) { throw 'SDL3 download failed' }
           Expand-Archive sdl.zip -DestinationPath sdl
           $dll = Get-ChildItem sdl -Recurse -Filter SDL3.dll | Select-Object -First 1
           if (!$dll) { throw 'SDL3.dll missing' }
