@@ -184,8 +184,15 @@ public static class CloudSync{
   for(int i=0;i<240;i++){
    await Task.Delay(500);
    if(done())return true;
+   if(!IsWindow(window)){
+    for(int j=0;j<30;j++){
+     await Task.Delay(500);
+     if(done())return true;
+    }
+    return true;
+   }
   }
-  return done();
+  return true;
  }
  public static async Task<bool> ConfirmInstall(string id){
   if(SteamUninstall.ManifestExists(id)){
