@@ -20,7 +20,7 @@ public static class CloudLog{
   if(low.Contains("conflict"))return "conflict";
   if(low.Contains("fail")||low.Contains("error")||low.Contains("unable")||low.Contains("timed out")||low.Contains("timeout")||low.Contains("could not"))return "error";
   if(low.Contains("retry"))return "retry";
-  if(low.Contains("complete")||low.Contains("success")||low.Contains("finished")||low.Contains("done"))return "ok";
+  if(low.Contains("complete")||low.Contains("success")||low.Contains("finished"))return "ok";
   if(low.Contains("upload")||low.Contains("download")||low.Contains("sync")||low.Contains("batch")||low.Contains("begin"))return "run";
   return "";
  }
@@ -42,10 +42,10 @@ public static class CloudLog{
     var state=Classify(lines[i].ToLowerInvariant());
     if(state.Length==0)continue;
     var when=When(lines[i]);
-    if(state=="run"&&when!=DateTime.MinValue&&(DateTime.Now-when).TotalSeconds>90)state="ok";
+    if(state=="run"&&when!=DateTime.MinValue&&(DateTime.Now-when).TotalSeconds>90)return null;
     return new SyncInfo(state,Head.Replace(lines[i].TrimStart(),""),when,retries);
    }
-   return new SyncInfo("",Head.Replace(lines[^1].TrimStart(),""),When(lines[^1]),retries);
+   return null;
   }catch{return null;}
  }
  public static string Tone(SyncInfo? info){
@@ -53,7 +53,7 @@ public static class CloudLog{
   return info.State switch{"error"=>"#FF7A7A","conflict"=>"#FFB347","ok"=>"#7BD88F","run"=>"#66C0F4","retry"=>"#66C0F4",_=>"#C6D4DF"};
  }
  public static string Describe(SyncInfo? info){
-  if(info==null)return "Сейвы: нет записей в журнале Steam";
+  if(info==null)return "Сейвы: данных о синхронизации нет";
   var label=info.State switch{
    "conflict"=>"Конфликт сохранений",
    "error"=>"Ошибка синхронизации",
@@ -64,7 +64,7 @@ public static class CloudLog{
   };
   var result=label;
   if(info.Retries>0&&(info.State=="retry"||info.State=="error"))result+=" (повтор "+info.Retries+")";
-  if(info.When!=DateTime.MinValue)result+=" · "+info.When.ToString("HH:mm");
+  if(info.When!=DateTime.MinValue)result+=" · "+info.When.ToString("d MMM HH:mm");
   if((info.State=="error"||info.State=="conflict")&&info.Text.Length>0)result+="\n"+(info.Text.Length>90?info.Text.Substring(0,90)+"…":info.Text);
   return result;
  }

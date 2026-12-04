@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 namespace ConsoleLauncher;
@@ -101,8 +103,33 @@ public static class Extra{
   }catch{return null;}
   finally{ShotGate.Release();}
  }
+ static string Wrap(string text,int width,int maxLines){
+  var lines=new List<string>();
+  var current=new StringBuilder();
+  bool cut=false;
+  foreach(var word in text.Split(' ',StringSplitOptions.RemoveEmptyEntries)){
+   if(current.Length>0&&current.Length+1+word.Length>width){
+    lines.Add(current.ToString());
+    current.Clear();
+    if(lines.Count>=maxLines){cut=true;break;}
+   }
+   if(current.Length>0)current.Append(' ');
+   current.Append(word);
+  }
+  if(!cut&&current.Length>0)lines.Add(current.ToString());
+  if(cut&&lines.Count>0)lines[^1]=lines[^1].TrimEnd()+"…";
+  return string.Join("\n",lines);
+ }
+ static string Plain(string raw){
+  var text=Regex.Replace(raw,@"\{[A-Z_]+\}\S*"," ");
+  text=Regex.Replace(text,@"https?://\S+"," ");
+  text=Regex.Replace(text,@"\[/?[A-Za-z0-9*]+(=[^\]]*)?\]"," ");
+  text=Regex.Replace(text,@"<[^>]+>"," ");
+  text=System.Net.WebUtility.HtmlDecode(text);
+  return Regex.Replace(text,@"\s+"," ").Trim();
+ }
  public static async Task<NewsInfo?> News(string id){
-  var file=Path.Combine(Library.Root,"news",id+".json");
+  var file=Path.Combine(Library.Root,"news2",id+".json");
   try{
    if(File.Exists(file)){
     var saved=JsonSerializer.Deserialize<NewsInfo>(await File.ReadAllTextAsync(file));
@@ -110,13 +137,16 @@ public static class Extra{
    }
   }catch{}
   try{
-   var json=await Web.GetStringAsync("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid="+id+"&count=1&maxlength=1&feeds=steam_community_announcements");
+   var json=await Web.GetStringAsync("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid="+id+"&count=1&maxlength=700&feeds=steam_community_announcements");
    using var doc=JsonDocument.Parse(json);
    var info=new NewsInfo("",0,DateTime.Now);
    if(doc.RootElement.TryGetProperty("appnews",out var news)&&news.TryGetProperty("newsitems",out var items)&&items.ValueKind==JsonValueKind.Array&&items.GetArrayLength()>0){
     var item=items[0];
-    string title=item.TryGetProperty("title",out var titleValue)?titleValue.GetString()??"":"";
-    info=new NewsInfo(title.Trim(),Long(item,"date"),DateTime.Now);
+    string title=Plain(item.TryGetProperty("title",out var titleValue)?titleValue.GetString()??"":"");
+    string body=Plain(item.TryGetProperty("contents",out var bodyValue)?bodyValue.GetString()??"":"");
+    string full=Wrap(title,70,3);
+    if(body.Length>0&&!string.Equals(body,title,StringComparison.OrdinalIgnoreCase))full+="\n"+Wrap(body,70,3);
+    info=new NewsInfo(full,Long(item,"date"),DateTime.Now);
    }
    try{
     Directory.CreateDirectory(Path.GetDirectoryName(file)!);
