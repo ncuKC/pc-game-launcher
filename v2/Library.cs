@@ -59,9 +59,9 @@ public static class Library{
   return known;
  }
  public static async Task<List<Game>> Load(){
-  var local=await Task.Run(Scan);
-  var steamLast=await Task.Run(Stats.LastPlayedAll);
-  bool signedOut=Accounts.SignedOut;
+  bool signedOut=!Accounts.SteamStatus().Linked;
+  var local=signedOut?new List<Game>():await Task.Run(Scan);
+  var steamLast=signedOut?new Dictionary<string,long>():await Task.Run(Stats.LastPlayedAll);
   var saved=new List<Saved>();
   var file=Path.Combine(Root,"library.json");
   if(!signedOut&&File.Exists(file)){
