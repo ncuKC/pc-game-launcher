@@ -173,6 +173,7 @@ public sealed class WebPage:Grid{
   stickTimer.Tick+=(_,_)=>Poll();
   Accounts.SteamRequested+=()=>Dispatcher.BeginInvoke(new Action(SignIn));
   Accounts.SteamSignOutRequested+=()=>Dispatcher.BeginInvoke(new Action(SignOut));
+  OwnedSync.Requested+=()=>Dispatcher.BeginInvoke(new Action(QuickSync));
  }
  static string Hint()=>"Левый стик — курсор   ·   Правый стик — прокрутка   ·   "+Controller.Label("A")+" — клик   ·   "+Controller.Label("B")+" — назад   ·   "+Controller.Label("Y")+" — закрыть";
  static void AddCookie(CoreWebView2 core,string name,string value){
@@ -281,6 +282,16 @@ public sealed class WebPage:Grid{
   seen.Clear();
   tried.Clear();
   Open("https://steamcommunity.com"+ImportPath);
+ }
+ async void QuickSync(){
+  if(IsOpen)return;
+  int count=0;
+  try{count=await OwnedSync.Refresh();}catch{}
+  if(count>0){
+   Imported?.Invoke(count);
+   return;
+  }
+  SignIn();
  }
  async void SignOut(){
   if(IsOpen)return;
