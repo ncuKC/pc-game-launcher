@@ -61,9 +61,10 @@ public static class Library{
  public static async Task<List<Game>> Load(){
   var local=await Task.Run(Scan);
   var steamLast=await Task.Run(Stats.LastPlayedAll);
+  bool signedOut=Accounts.SignedOut;
   var saved=new List<Saved>();
   var file=Path.Combine(Root,"library.json");
-  if(File.Exists(file)){
+  if(!signedOut&&File.Exists(file)){
    try{saved=JsonSerializer.Deserialize<List<Saved>>(await File.ReadAllTextAsync(file),new JsonSerializerOptions{PropertyNameCaseInsensitive=true})??new List<Saved>();}catch(JsonException){}
   }
   var played=new Dictionary<string,long>();
@@ -74,7 +75,7 @@ public static class Library{
   var savedLast=new Dictionary<string,long>();
   foreach(var item in saved)savedLast[item.Id]=Math.Max(item.LastPlayed,savedLast.TryGetValue(item.Id,out var before)?before:0);
   var installed=local.Select(item=>item.Id).ToHashSet();
-  var owned=await OwnedGames.Get();
+  var owned=signedOut?new List<(string Id,string Name)>():await OwnedGames.Get();
   var all=saved.Select(item=>new Game(item.Id,item.Name,false,0)).Concat(owned.Select(item=>new Game(item.Id,item.Name,false,0))).Concat(local).ToList();
   var ids=all.Where(item=>item.Id.Length>0&&item.Id!="228980").Select(item=>item.Id).Distinct().ToList();
   var firstSeen=await FirstSeen(ids,owned.Count);

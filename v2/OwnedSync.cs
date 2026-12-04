@@ -5,6 +5,7 @@ public static class OwnedSync{
  public static event Action? Requested;
  public static void Request()=>Requested?.Invoke();
  public static async Task<int> Refresh(){
+  if(Accounts.SignedOut)return 0;
   var id=OwnedGames.LocalId();
   if(id==null)return 0;
   try{
