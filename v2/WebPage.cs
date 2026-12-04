@@ -16,6 +16,7 @@ public sealed class WebPage:Grid{
  static extern uint XInputGetState(uint index,out XState state);
  const string ImportPath="/my/games/?tab=all";
  const string ApiHost="https://api.steampowered.com/";
+ const string StoreLogin="https://login.steampowered.com/jwt/refresh?redir="+"https%3A%2F%2Fstore.steampowered.com%2F";
  const double Zoom=1.6;
  const double CursorSpeed=1000;
  const double ScrollSpeed=1400;
@@ -318,10 +319,22 @@ public sealed class WebPage:Grid{
   if(uri.Host!="steamcommunity.com"||!uri.AbsolutePath.Contains("/games"))return;
   _=core.ExecuteScriptAsync(ImportScript);
  }
- void FinishCount(int count){
+ async void FinishCount(int count){
+  if(!importing)return;
   importing=false;
+  if(count>0){
+   Accounts.MarkSteam(count);
+   try{
+    var core=view?.CoreWebView2;
+    if(core!=null){
+     note.Text="Завершаем вход в магазин Steam…";
+     note.Visibility=Visibility.Visible;
+     core.Navigate(StoreLogin);
+     await Task.Delay(3500);
+    }
+   }catch{}
+  }
   Close();
-  if(count>0)Accounts.MarkSteam(count);
   Imported?.Invoke(count);
  }
  void ShowFailure(string why){
