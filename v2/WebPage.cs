@@ -418,6 +418,7 @@ public sealed class WebPage:Grid{
   core.Settings.IsStatusBarEnabled=false;
   core.Settings.IsZoomControlEnabled=false;
   core.NewWindowRequested+=(_,e)=>{e.Handled=true;core.Navigate(e.Uri);};
+  try{core.LaunchingExternalUriScheme+=(_,e)=>{e.Cancel=true;};}catch{}
   core.WebMessageReceived+=(_,e)=>OnMessage(e.TryGetWebMessageAsString());
   core.NavigationCompleted+=(_,e)=>Completed(core,e.IsSuccess);
   core.AddWebResourceRequestedFilter(ApiHost+"*",CoreWebView2WebResourceContext.All);
