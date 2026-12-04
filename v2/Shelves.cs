@@ -6,7 +6,10 @@ using System.Windows.Threading;
 namespace ConsoleLauncher;
 public sealed class Shelves:Grid{
  const int Columns=5;
+ const double ShortShelf=430,TallShelf=660;
  static string Short(string store)=>store switch{"Epic Games"=>"EPIC","Свои"=>"СВОИ",_=>store.ToUpperInvariant()};
+ public static readonly DependencyProperty PosProperty=DependencyProperty.Register("Pos",typeof(double),typeof(Shelves),new PropertyMetadata(0.0,(d,e)=>((Shelves)d).vertical.ScrollToVerticalOffset((double)e.NewValue)));
+ public double Pos{get=>(double)GetValue(PosProperty);set=>SetValue(PosProperty,value);}
  sealed class Tile:Border{
   public Game Game{get;}
   readonly ScaleTransform scale=new(1,1);
@@ -50,7 +53,7 @@ public sealed class Shelves:Grid{
   }
  }
  readonly StackPanel host=new(){Margin=new Thickness(0,0,0,270)};
- readonly ScrollViewer vertical=new(){Height=430,VerticalAlignment=VerticalAlignment.Bottom,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
+ readonly ScrollViewer vertical=new(){Height=ShortShelf,VerticalAlignment=VerticalAlignment.Bottom,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
  readonly StackPanel tabs=new(){Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,56,44,0)};
  readonly TextBlock caption=new(){FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ui.B("#66C0F4"),Margin=new Thickness(0,0,0,8)};
  readonly Image logo=new(){Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Left,MaxWidth=620,MaxHeight=150,Visibility=Visibility.Collapsed};
@@ -63,6 +66,7 @@ public sealed class Shelves:Grid{
  readonly List<int> sectionCounts=new();
  Tile? active;
  int ri,ci,heroVersion;
+ double shelfHeight=ShortShelf;
  public bool FixedRows;
  public string EmptyHint="Измените поиск или фильтр.";
  public event Action<Game>? Focused;
@@ -156,15 +160,32 @@ public sealed class Shelves:Grid{
   var game=active.Game;
   caption.Text=(game.Installed?"УСТАНОВЛЕНО":"В КОЛЛЕКЦИИ")+" \u00b7 "+game.Store.ToUpperInvariant();
   ShowHero(game);
-  meta.Text=game.LastPlayed>0?"Последняя активность: "+DateTimeOffset.FromUnixTimeSeconds(game.LastPlayed).LocalDateTime.ToString("d MMMM yyyy"):"";
+  meta.Text=game.LastPlayed>0?(game.Installed?"Последняя активность: ":"Добавлена или запускалась: ")+DateTimeOffset.FromUnixTimeSeconds(game.LastPlayed).LocalDateTime.ToString("d MMMM yyyy"):"";
   UpdateTabs();
-  Scroll();
-  Dispatcher.BeginInvoke(new Action(Scroll),DispatcherPriority.Loaded);
+  Scroll(notify);
+  if(!notify)Dispatcher.BeginInvoke(new Action(()=>Scroll(false)),DispatcherPriority.Loaded);
   Focused?.Invoke(game);
  }
- void Scroll(){
+ void Scroll(bool animate){
   if(lines.Count==0||ri>=tops.Count)return;
-  vertical.ScrollToVerticalOffset(tops[ri]);
+  double target=tops[ri];
+  double height=sectionNames[lineSection[ri]]=="Не установленные"?TallShelf:ShortShelf;
+  var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+  var span=TimeSpan.FromMilliseconds(340);
+  if(animate){
+   if(Math.Abs(shelfHeight-height)>1){
+    double from=vertical.ActualHeight>1?vertical.ActualHeight:shelfHeight;
+    vertical.BeginAnimation(HeightProperty,new DoubleAnimation(from,height,span){EasingFunction=ease});
+    shelfHeight=height;
+   }
+   BeginAnimation(PosProperty,new DoubleAnimation(vertical.VerticalOffset,target,span){EasingFunction=ease});
+  }else{
+   vertical.BeginAnimation(HeightProperty,null);
+   vertical.Height=height;
+   shelfHeight=height;
+   BeginAnimation(PosProperty,null);
+   vertical.ScrollToVerticalOffset(target);
+  }
  }
  public void Move(int dx,int dy){
   if(lines.Count==0)return;

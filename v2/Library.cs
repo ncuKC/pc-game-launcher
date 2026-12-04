@@ -41,6 +41,23 @@ public static class Library{
   return result;
  }
  public static bool IsInstalled(string id)=>Scan().Any(item=>item.Id==id);
+ static async Task<Dictionary<string,long>> FirstSeen(List<string> ids,int ownedCount){
+  var file=Path.Combine(Root,"first_seen.json");
+  Dictionary<string,long>? known=null;
+  try{if(File.Exists(file))known=JsonSerializer.Deserialize<Dictionary<string,long>>(await File.ReadAllTextAsync(file));}catch{}
+  bool baseline=known==null;
+  if(baseline&&ownedCount==0)return new Dictionary<string,long>();
+  known??=new Dictionary<string,long>();
+  var fresh=ids.Where(id=>!known.ContainsKey(id)).ToList();
+  if(fresh.Count==0)return known;
+  long stamp=baseline||fresh.Count>15?0:DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+  foreach(var id in fresh)known[id]=stamp;
+  try{
+   Directory.CreateDirectory(Root);
+   await File.WriteAllTextAsync(file,JsonSerializer.Serialize(known));
+  }catch{}
+  return known;
+ }
  public static async Task<List<Game>> Load(){
   var local=await Task.Run(Scan);
   var steamLast=await Task.Run(Stats.LastPlayedAll);
@@ -58,7 +75,9 @@ public static class Library{
   foreach(var item in saved)savedLast[item.Id]=Math.Max(item.LastPlayed,savedLast.TryGetValue(item.Id,out var before)?before:0);
   var installed=local.Select(item=>item.Id).ToHashSet();
   var owned=await OwnedGames.Get();
-  var all=saved.Select(item=>new Game(item.Id,item.Name,false,0)).Concat(owned.Select(item=>new Game(item.Id,item.Name,false,0))).Concat(local);
+  var all=saved.Select(item=>new Game(item.Id,item.Name,false,0)).Concat(owned.Select(item=>new Game(item.Id,item.Name,false,0))).Concat(local).ToList();
+  var ids=all.Where(item=>item.Id.Length>0&&item.Id!="228980").Select(item=>item.Id).Distinct().ToList();
+  var firstSeen=await FirstSeen(ids,owned.Count);
   var steamGames=all
    .Where(item=>item.Id.Length>0&&item.Id!="228980")
    .GroupBy(item=>item.Id)
@@ -67,7 +86,10 @@ public static class Library{
     long fromPlayed=played.TryGetValue(group.Key,out var playedStamp)?playedStamp:0;
     long fromSteam=steamLast.TryGetValue(group.Key,out var steamStamp)?steamStamp:0;
     long last=Math.Max(fromSaved,Math.Max(fromPlayed,fromSteam));
-    return new Game(group.Key,group.Last().Name,installed.Contains(group.Key),last);
+    bool isInstalled=installed.Contains(group.Key);
+    long added=firstSeen.TryGetValue(group.Key,out var seenStamp)?seenStamp:0;
+    long order=isInstalled?last:Math.Max(last,added);
+    return new Game(group.Key,group.Last().Name,isInstalled,order);
    })
    .ToList();
   var extra=await Task.Run(Stores.Scan);
