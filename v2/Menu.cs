@@ -76,6 +76,11 @@ public sealed class SideMenu:Border{
   updateTimer.Tick+=(_,_)=>RefreshUpdate();
   Add("Продолжить","\ue768",()=>{close();return Task.CompletedTask;});
   Add("Свернуть лаунчер","\ue921",()=>{minimize();return Task.CompletedTask;});
+  Add("Обновить список игр","\ue895",()=>{
+   close();
+   OwnedSync.Request();
+   return Task.CompletedTask;
+  });
   account=Add("","\ue77b",()=>{
    close();
    if(Accounts.SteamStatus().Linked)Accounts.RequestSteamSignOut();
