@@ -58,6 +58,13 @@ public static class CloudSync{
   },IntPtr.Zero);
   return list;
  }
+ static bool DialogOpen(HashSet<IntPtr> baseline){
+  foreach(var window in SteamWindows()){
+   if(baseline.Contains(window))continue;
+   if(GetWindowRect(window,out var rect)&&rect.Right-rect.Left<1100&&rect.Bottom-rect.Top<800)return true;
+  }
+  return false;
+ }
  static long RunningApp(){
   try{return Convert.ToInt64(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0));}catch{return 0;}
  }
@@ -201,7 +208,20 @@ public static class CloudSync{
    await Task.Delay(700);
    Open("steam://install/"+id);
   }
-  Func<bool> done=()=>SteamUninstall.ManifestExists(id);
+  var baseline=new HashSet<IntPtr>(SteamWindows());
+  DateTime? manifestAt=null;
+  DateTime checkedAt=DateTime.MinValue;
+  bool dialogs=false;
+  Func<bool> done=()=>{
+   if(!SteamUninstall.ManifestExists(id)){manifestAt=null;return false;}
+   manifestAt??=DateTime.Now;
+   if((DateTime.Now-manifestAt.Value).TotalSeconds<8)return false;
+   if((DateTime.Now-checkedAt).TotalMilliseconds>600){
+    dialogs=DialogOpen(baseline);
+    checkedAt=DateTime.Now;
+   }
+   return !dialogs;
+  };
   var seen=new HashSet<IntPtr>(SteamWindows());
   var window=await NewWindow(seen,done,7);
   if(window==IntPtr.Zero&&!done()){
@@ -212,11 +232,11 @@ public static class CloudSync{
    Open("steam://nav/games/details/"+id);
    await PointAtSteam();
    await Dialogs(done,180);
-   return done();
+   return SteamUninstall.ManifestExists(id);
   }
   if(window!=IntPtr.Zero)await Handle(window,done);
   await Dialogs(done,180);
-  return done();
+  return SteamUninstall.ManifestExists(id);
  }
  public static async Task<bool> Force(string id){
   try{Clipboard.SetText("cloud_sync_up "+id);}catch{return false;}
