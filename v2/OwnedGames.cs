@@ -152,8 +152,8 @@ public static class OwnedGames{
   try{
    if(File.Exists(file))saved=JsonSerializer.Deserialize<Saved>(await File.ReadAllTextAsync(file));
   }catch{}
-  if(saved!=null&&(DateTime.Now-saved.When).TotalHours<12)return Merge(saved.Games);
-  if((DateTime.Now-failedAt).TotalMinutes>10){
+  if(saved!=null&&(DateTime.Now-saved.When).TotalMinutes<10)return Merge(saved.Games);
+  if((DateTime.Now-failedAt).TotalMinutes>3){
    var fresh=await Fetch();
    if(fresh!=null){
     try{
