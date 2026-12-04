@@ -62,7 +62,7 @@ public sealed class MainWindow:Window{
  readonly TextBlock detailTitle=new(){FontSize=64,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,18,0,0)};
  readonly TextBlock detailMeta=new(){FontSize=22,Foreground=Ui.B("#9FB3C8"),Margin=new Thickness(0,6,0,0),Visibility=Visibility.Collapsed};
  readonly TextBlock detailReviews=new(){FontSize=22,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Margin=new Thickness(0,8,0,0),Visibility=Visibility.Collapsed};
- readonly TextBlock detailNews=new(){FontSize=20,Foreground=Ui.B("#9FB3C8"),TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,6,0,0),Visibility=Visibility.Collapsed};
+ readonly TextBlock detailNews=new(){FontSize=21,Foreground=Ui.B("#C6D4DF"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0),Visibility=Visibility.Collapsed};
  readonly Grid detailTiles=new(){Margin=new Thickness(0,24,0,0)};
  readonly Grid detailTiles2=new(){Margin=new Thickness(0,12,0,0)};
  readonly TextBlock detailStats=new(){FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White};
@@ -74,7 +74,7 @@ public sealed class MainWindow:Window{
  readonly Border stateFill=new(){Height=6,CornerRadius=new CornerRadius(3),Background=Ui.B("#66C0F4"),RenderTransformOrigin=new Point(0,.5)};
  readonly ScaleTransform stateScale=new(0,1);
  readonly TextBlock detailXLabel=new(){FontSize=22,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
- Border? xButton,playButton,favButton,backButton;
+ Border? xButton,playButton,favButton,backButton,syncTile;
  readonly TextBlock detailDesc=new(){FontSize=22,Foreground=Ui.B("#C6D4DF"),TextWrapping=TextWrapping.Wrap,MaxHeight=140,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,22,0,0),Visibility=Visibility.Collapsed};
  readonly TextBlock detailPlay=new(){FontSize=26,FontWeight=FontWeights.Bold,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,0,0,0)};
  readonly TextBlock detailFavLabel=new(){FontSize=22,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
@@ -456,10 +456,11 @@ public sealed class MainWindow:Window{
   detailTiles.ColumnDefinitions.Add(new ColumnDefinition());
   detailTiles.ColumnDefinitions.Add(new ColumnDefinition());
   var timeTile=Tile("ВРЕМЯ В ИГРЕ",detailStats,new Thickness(0,0,8,0));
-  var syncTile=Tile("СОХРАНЕНИЯ",detailSync,new Thickness(8,0,0,0));
-  Grid.SetColumn(syncTile,1);
+  var syncBox=Tile("СОХРАНЕНИЯ",detailSync,new Thickness(8,0,0,0));
+  syncTile=syncBox;
+  Grid.SetColumn(syncBox,1);
   detailTiles.Children.Add(timeTile);
-  detailTiles.Children.Add(syncTile);
+  detailTiles.Children.Add(syncBox);
   detailBody.Children.Add(detailTiles);
   detailTiles2.ColumnDefinitions.Add(new ColumnDefinition());
   detailTiles2.ColumnDefinitions.Add(new ColumnDefinition());
@@ -665,6 +666,10 @@ public sealed class MainWindow:Window{
   if(game.Store!="Steam")return;
   web.Open("https://store.steampowered.com/app/"+game.Id+"/?l=russian");
  }
+ void OpenNews(Game game){
+  if(game.Store!="Steam")return;
+  web.Open("https://store.steampowered.com/news/app/"+game.Id+"?l=russian");
+ }
  void OpenActions(Game game){
   armedUninstall=null;
   var items=new List<(Func<string>,Action<int>,string)>();
@@ -689,6 +694,10 @@ public sealed class MainWindow:Window{
     popup.Close();
     OpenPage(game);
    },"\ue774"));
+   items.Add(Item(()=>"Новости игры полностью",_=>{
+    popup.Close();
+    OpenNews(game);
+   },"\ue8f1"));
    items.Add(Item(()=>"Синхронизировать сохранения",_=>{
     popup.Close();
     ForceCloudSync(game);
@@ -881,7 +890,7 @@ public sealed class MainWindow:Window{
  async void LoadNews(Game game){
   var info=await Extra.News(game.Id);
   if(info==null||info.Title.Length==0||!inDetails||detailGame!=game)return;
-  detailNews.Text="Новость · "+LastPlayedText(info.Date)+" · "+info.Title;
+  detailNews.Text="Новость · "+LastPlayedText(info.Date)+"\n"+info.Title;
   detailNews.Visibility=Visibility.Visible;
  }
  void ShowShot(int index){
@@ -936,6 +945,7 @@ public sealed class MainWindow:Window{
   detailSync.Text=steam?CloudLog.Describe(first):"";
   detailSync.Foreground=Ui.B(CloudLog.Tone(first));
   detailTiles.Visibility=steam?Visibility.Visible:Visibility.Collapsed;
+  if(syncTile!=null)syncTile.Visibility=first!=null?Visibility.Visible:Visibility.Collapsed;
   detailLast.Text=LastPlayedText(game.LastPlayed);
   stateScale.BeginAnimation(ScaleTransform.ScaleXProperty,null);
   stateScale.ScaleX=0;
@@ -1136,6 +1146,7 @@ public sealed class MainWindow:Window{
    var current=CloudLog.Status(detailGame.Id);
    detailSync.Text=CloudLog.Describe(current);
    detailSync.Foreground=Ui.B(CloudLog.Tone(current));
+   if(syncTile!=null)syncTile.Visibility=current!=null?Visibility.Visible:Visibility.Collapsed;
    ShowLocal(detailGame);
   }
  }
