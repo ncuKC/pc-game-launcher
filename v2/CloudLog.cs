@@ -53,14 +53,14 @@ public static class CloudLog{
   return info.State switch{"error"=>"#FF7A7A","conflict"=>"#FFB347","ok"=>"#7BD88F","run"=>"#66C0F4","retry"=>"#66C0F4",_=>"#C6D4DF"};
  }
  public static string Describe(SyncInfo? info){
-  if(info==null)return "Сейвы: данных о синхронизации нет";
+  if(info==null)return "Данных о синхронизации нет";
   var label=info.State switch{
    "conflict"=>"Конфликт сохранений",
    "error"=>"Ошибка синхронизации",
    "retry"=>"Повтор синхронизации",
    "run"=>"Синхронизация сохранений…",
    "ok"=>"Сохранения синхронизированы",
-   _=>"Сейвы: есть запись в журнале"
+   _=>"Есть запись в журнале"
   };
   var result=label;
   if(info.Retries>0&&(info.State=="retry"||info.State=="error"))result+=" (повтор "+info.Retries+")";

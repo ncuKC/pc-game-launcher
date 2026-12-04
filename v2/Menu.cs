@@ -88,8 +88,7 @@ public sealed class SideMenu:Border{
    return Task.CompletedTask;
   });
   autostart=Add("","\ue713",ToggleAutostart);
-  Add("Проверить обновления","\ue895",Check);
-  Add("Обновить лаунчер и перезапустить","\ue896",Install);
+  Add("Проверить и обновить лаунчер","\ue896",Install);
   Add("Перезапустить лаунчер","\ue117",()=>{
    try{
     var exe=Environment.ProcessPath;
@@ -264,18 +263,8 @@ public sealed class SideMenu:Border{
  static bool GameRunning(){
   try{return Convert.ToInt64(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0))!=0;}catch{return true;}
  }
- async Task Check(){
-  if(busy)return;
-  busy=true;
-  try{
-   status.Text="Проверка обновлений…";
-   status.Text=await SelfUpdate.Run(true);
-  }catch(Exception ex){status.Text="Не удалось проверить обновления: "+ex.Message;}
-  finally{busy=false;}
- }
  async Task Install(){
   if(busy)return;
-  if(GameRunning()){status.Text="Завершите игру перед обновлением лаунчера.";return;}
   busy=true;
   try{
    if(SelfUpdate.State!=SelfUpdate.Phase.Ready){
@@ -283,6 +272,7 @@ public sealed class SideMenu:Border{
     var message=await SelfUpdate.Run(true);
     if(SelfUpdate.State!=SelfUpdate.Phase.Ready){status.Text=message;return;}
    }
+   if(GameRunning()){status.Text="Обновление загружено. Завершите игру, чтобы установить.";return;}
    status.Text="Применение обновления…";
    if(!SelfUpdate.InstallAndRestart())status.Text="Обновление не применено.";
   }catch(Exception ex){status.Text="Обновление не применено: "+ex.Message;}

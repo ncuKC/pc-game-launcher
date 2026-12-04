@@ -1,11 +1,79 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
 namespace ConsoleLauncher;
 public static class Program{
+ public static bool Crashed;
+ static string Flag=>Path.Combine(Library.Root,"clean_exit.flag");
+ static string RestartLog=>Path.Combine(Library.Root,"restarts.log");
+ public static void MarkClean(){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   File.WriteAllText(Flag,DateTime.Now.ToString("O",CultureInfo.InvariantCulture));
+  }catch{}
+ }
+ public static void ClearClean(){
+  try{if(File.Exists(Flag))File.Delete(Flag);}catch{}
+ }
+ static void StartWatcher(){
+  try{
+   var exe=Environment.ProcessPath;
+   if(string.IsNullOrEmpty(exe))return;
+   Process.Start(new ProcessStartInfo(exe,"--watch "+Environment.ProcessId){UseShellExecute=false,CreateNoWindow=true});
+  }catch{}
+ }
+ static bool RestartAllowed(){
+  try{
+   var now=DateTime.Now;
+   var recent=new List<DateTime>();
+   if(File.Exists(RestartLog)){
+    foreach(var line in File.ReadAllLines(RestartLog)){
+     if(DateTime.TryParse(line,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var when)&&(now-when).TotalMinutes<3)recent.Add(when);
+    }
+   }
+   if(recent.Count>=3)return false;
+   recent.Add(now);
+   Directory.CreateDirectory(Library.Root);
+   File.WriteAllLines(RestartLog,recent.Select(item=>item.ToString("O",CultureInfo.InvariantCulture)));
+   return true;
+  }catch{return true;}
+ }
+ static void Watch(string[] args){
+  int index=Array.IndexOf(args,"--watch");
+  if(index<0||index+1>=args.Length||!int.TryParse(args[index+1],out var pid))return;
+  try{
+   using var process=Process.GetProcessById(pid);
+   process.WaitForExit();
+  }catch{}
+  Thread.Sleep(1500);
+  if(File.Exists(Flag)){
+   ClearClean();
+   return;
+  }
+  if(!RestartAllowed())return;
+  try{
+   var exe=Environment.ProcessPath;
+   if(!string.IsNullOrEmpty(exe))Process.Start(new ProcessStartInfo(exe,"--crashed"){UseShellExecute=false});
+  }catch{}
+ }
  [STAThread]
- public static void Main(){
+ public static void Main(string[] args){
   Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+  if(args.Contains("--watch")){
+   Watch(args);
+   return;
+  }
+  Crashed=args.Contains("--crashed");
+  ClearClean();
+  StartWatcher();
+  AppDomain.CurrentDomain.UnhandledException+=(_,_)=>Environment.Exit(1);
   var app=new Application();
+  app.DispatcherUnhandledException+=(_,e)=>{
+   e.Handled=true;
+   Environment.Exit(1);
+  };
   var window=new MainWindow();
+  window.Closed+=(_,_)=>MarkClean();
   SelfUpdate.Attach(window);
   app.Run(window);
  }

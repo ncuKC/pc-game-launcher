@@ -76,9 +76,13 @@ public static class SelfUpdate{
  public static bool InstallAndRestart(){
   try{
    if(manager==null||staged==null)return false;
+   Program.MarkClean();
    manager.ApplyUpdatesAndRestart(staged.TargetFullRelease);
    return true;
-  }catch{return false;}
+  }catch{
+   Program.ClearClean();
+   return false;
+  }
  }
  static void ApplyOnExit(){
   try{
