@@ -21,7 +21,7 @@ public static class Storage{
   return roots;
  }
  public static List<string> CacheDirs(){
-  return new[]{"info","pad","shots","news3","news2","reviews"}.Select(name=>Path.Combine(Library.Root,name)).Where(Directory.Exists).ToList();
+  return new[]{"artwork","walls","info","pad","shots","news3","news2","reviews"}.Select(name=>Path.Combine(Library.Root,name)).Where(Directory.Exists).ToList();
  }
  public static long Size(string path){
   long total=0;
