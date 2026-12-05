@@ -21,6 +21,7 @@ public static class Recorder{
  public static int Fps=>settings.Fps==60?60:30;
  public static void ToggleFps(){settings.Fps=Fps==60?30:60;Save();}
  public static string PipelineName=>settings.Pipeline;
+ public static bool Recording{get{try{return process!=null&&!process.HasExited;}catch{return false;}}}
  public static bool Ready=>Clips.HasFfmpeg&&settings.Pipeline.Length>0;
  public static int NextMinutes()=>Minutes switch{0=>10,10=>20,20=>30,30=>60,_=>0};
  static Settings Load(){
