@@ -47,10 +47,10 @@ public static class Controller{
  }
  public static string Label(string key){
   if(Style==PadStyle.PlayStation){
-   return key switch{"A"=>"✕","B"=>"○","X"=>"□","Y"=>"△","LB/RB"=>"L1/R1",_=>key};
+   return key switch{"A"=>"✕","B"=>"○","X"=>"□","Y"=>"△","LB/RB"=>"L1/R1","LT/RT"=>"L2/R2",_=>key};
   }
   if(Style==PadStyle.Nintendo){
-   return key switch{"A"=>"B","B"=>"A","X"=>"Y","Y"=>"X","LB/RB"=>"L/R","≡"=>"+",_=>key};
+   return key switch{"A"=>"B","B"=>"A","X"=>"Y","Y"=>"X","LB/RB"=>"L/R","LT/RT"=>"ZL/ZR","≡"=>"+",_=>key};
   }
   return key;
  }

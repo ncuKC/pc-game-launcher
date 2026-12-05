@@ -18,7 +18,7 @@ public sealed class ClipEditor:Grid{
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(16)};
  readonly TextBlock message=new(){FontSize=24,Foreground=Ui.B("#FFE08A"),Margin=new Thickness(80,130,80,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly TextBlock info=new(){FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Margin=new Thickness(210,935,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
- readonly TextBlock hint=new(){FontSize=20,Foreground=Ui.B("#9FB3C8"),Margin=new Thickness(80,1005,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
+ readonly WrapPanel hint=new(){VerticalAlignment=VerticalAlignment.Center};
  readonly StackPanel listPanel=new(){Margin=new Thickness(80,210,0,0),Width=1700,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly Border frameBox=new(){Width=1200,Height=675,Background=Brushes.Black,CornerRadius=new CornerRadius(10),Margin=new Thickness(360,170,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,ClipToBounds=true,Visibility=Visibility.Collapsed};
  readonly Image frame=new(){Stretch=Stretch.Uniform};
@@ -68,7 +68,7 @@ public sealed class ClipEditor:Grid{
   track.Children.Add(head);
   canvas.Children.Add(track);
   canvas.Children.Add(info);
-  canvas.Children.Add(hint);
+  canvas.Children.Add(new Border{Height=48,VerticalAlignment=VerticalAlignment.Bottom,Background=Ui.B("#B3000000"),Padding=new Thickness(40,0,40,0),Child=hint});
   Children.Add(new Viewbox{Stretch=Stretch.Uniform,Child=canvas});
   timer.Tick+=(_,_)=>Poll();
   Requested+=()=>Dispatcher.BeginInvoke(new Action(Open));
@@ -131,12 +131,20 @@ public sealed class ClipEditor:Grid{
   sharePanel.Visibility=mode==3?Visibility.Visible:Visibility.Collapsed;
   track.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
   info.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
-  hint.Text=mode switch{
-   2=>"◄► двигать   ·   LB/RB ±10 с   ·   LT/RT ±60 с   ·   "+Controller.Label("X")+" точка А   ·   "+Controller.Label("Y")+" точка Б   ·   "+Controller.Label("A")+" сохранить   ·   "+Controller.Label("B")+" назад",
-   3=>Controller.Label("B")+" закрыть окно передачи",
-   4=>Controller.Label("A")+" поделиться (QR для телефона)   ·   "+Controller.Label("X")+" копировать файл в буфер   ·   "+Controller.Label("Y")+" править дальше   ·   "+Controller.Label("B")+" к списку",
-   _=>"▲▼ выбрать   ·   "+Controller.Label("A")+" открыть   ·   "+Controller.Label("Y")+" искать на всех дисках   ·   "+Controller.Label("B")+" закрыть"
-  };
+  switch(mode){
+   case 2:
+    Ui.Hints(hint,("◄►","Двигать"),("LB/RB","±10 с"),("LT/RT","±60 с"),("X","Точка А"),("Y","Точка Б"),("A","Сохранить"),("B","Назад"));
+    break;
+   case 3:
+    Ui.Hints(hint,("B","Закрыть окно передачи"));
+    break;
+   case 4:
+    Ui.Hints(hint,("A","Поделиться (QR для телефона)"),("X","Копировать файл"),("Y","Править дальше"),("B","К списку"));
+    break;
+   default:
+    Ui.Hints(hint,("▲▼","Выбрать"),("A","Открыть"),("Y","Искать на всех дисках"),("B","Закрыть"));
+    break;
+  }
   if(edit)return;
   listPanel.Children.Clear();
   int first=Math.Max(0,Math.Min(selected-4,items.Count-9));

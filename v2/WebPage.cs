@@ -40,12 +40,9 @@ public sealed class WebPage:Grid{
  cursor.innerHTML='<svg width="30" height="30" viewBox="0 0 30 30"><path d="M4 2 L4 23 L9.5 18 L13.5 27 L17.5 25 L13.5 16 L21 16 Z" fill="#fff" stroke="#000" stroke-width="2" stroke-linejoin="round"/></svg>';
  const ring=document.createElement('div');
  ring.style.cssText='position:fixed;display:none;border:3px solid #66C0F4;border-radius:8px;box-shadow:0 0 16px #66C0F4;pointer-events:none;z-index:2147483645;box-sizing:border-box;';
- const bar=document.createElement('div');
- bar.style.cssText='position:fixed;left:0;right:0;bottom:0;height:46px;background:rgba(0,0,0,.82);color:#fff;font:600 17px Segoe UI,sans-serif;display:flex;align-items:center;padding:0 32px;z-index:2147483646;pointer-events:none;';
  const place=()=>{cursor.style.transform='translate('+(x-4)+'px,'+(y-2)+'px)';};
- const attach=()=>{if(document.body){document.body.appendChild(ring);document.body.appendChild(bar);document.body.appendChild(cursor);place();}else setTimeout(attach,10);};
+ const attach=()=>{if(document.body){document.body.appendChild(ring);document.body.appendChild(cursor);place();}else setTimeout(attach,10);};
  attach();
- window.__setHint=t=>{bar.textContent=t;};
  const hit=el=>(el&&el.closest)?el.closest(sel):null;
  const mark=el=>{
   if(el){
@@ -160,6 +157,9 @@ public sealed class WebPage:Grid{
  readonly HashSet<string> tried=new();
  readonly DispatcherTimer stickTimer=new(){Interval=TimeSpan.FromMilliseconds(16)};
  readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+ readonly WrapPanel hintPanel=new(){VerticalAlignment=VerticalAlignment.Center};
+ readonly ScaleTransform hintScale=new(1,1);
+ readonly Border hintBar=new(){Background=Ui.B("#E6000000"),Padding=new Thickness(40,10,40,10),HorizontalAlignment=HorizontalAlignment.Stretch};
  public bool IsOpen{get;private set;}
  public event Action? Closed;
  public event Action<string>? Failed;
@@ -170,13 +170,24 @@ public sealed class WebPage:Grid{
   Visibility=Visibility.Collapsed;
   Cursor=System.Windows.Input.Cursors.None;
   ForceCursor=true;
+  RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+  RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
   Children.Add(note);
+  hintBar.Child=hintPanel;
+  hintBar.LayoutTransform=hintScale;
+  SetRow(hintBar,1);
+  Children.Add(hintBar);
   stickTimer.Tick+=(_,_)=>Poll();
   Accounts.SteamRequested+=()=>Dispatcher.BeginInvoke(new Action(SignIn));
   Accounts.SteamSignOutRequested+=()=>Dispatcher.BeginInvoke(new Action(SignOut));
   OwnedSync.Requested+=()=>Dispatcher.BeginInvoke(new Action(QuickSync));
  }
- static string Hint()=>"Левый стик — курсор   ·   Правый стик — прокрутка   ·   "+Controller.Label("A")+" — клик   ·   "+Controller.Label("B")+" — назад   ·   "+Controller.Label("Y")+" — закрыть";
+ void ShowHints(){
+  double scale=Math.Max(1,(Window.GetWindow(this)?.ActualHeight??1080)/1080.0);
+  hintScale.ScaleX=scale;
+  hintScale.ScaleY=scale;
+  Ui.Hints(hintPanel,("LS","Курсор"),("RS","Прокрутка"),("A","Клик"),("B","Назад"),("Y","Закрыть"));
+ }
  static void AddCookie(CoreWebView2 core,string name,string value){
   try{
    var cookie=core.CookieManager.CreateCookie(name,value,"store.steampowered.com","/");
@@ -311,7 +322,6 @@ public sealed class WebPage:Grid{
  void Navigated(CoreWebView2 core){
   note.Visibility=Visibility.Collapsed;
   if(view!=null&&Math.Abs(view.ZoomFactor-Zoom)>0.01)view.ZoomFactor=Zoom;
-  _=core.ExecuteScriptAsync("window.__setHint&&window.__setHint("+JsonSerializer.Serialize(Hint())+")");
   Measure();
   _=Task.Delay(900).ContinueWith(_=>Dispatcher.BeginInvoke(new Action(Measure)));
   if(!importing)return;
@@ -421,7 +431,7 @@ public sealed class WebPage:Grid{
  async Task Setup(){
   if(view==null){
    view=new WebView2{CreationProperties=new CoreWebView2CreationProperties{UserDataFolder=Path.Combine(Library.Root,"webview")},Cursor=System.Windows.Input.Cursors.None,ForceCursor=true};
-   Children.Add(view);
+   Children.Insert(0,view);
   }
   if(ready)return;
   await view.EnsureCoreWebView2Async();
@@ -446,6 +456,7 @@ public sealed class WebPage:Grid{
   if(IsOpen)return;
   IsOpen=true;
   Visibility=Visibility.Visible;
+  ShowHints();
   note.Text="Загрузка страницы…";
   note.Visibility=Visibility.Visible;
   hot=false;
