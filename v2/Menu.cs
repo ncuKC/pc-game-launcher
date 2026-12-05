@@ -40,6 +40,7 @@ public sealed class SideMenu:Border{
  Entry autostart=new();
  Entry account=new();
  Entry record=new();
+ Entry quality=new();
  Entry? restart,shutdown,armed;
  DateTime armedAt;
  int index,closing;
@@ -88,6 +89,7 @@ public sealed class SideMenu:Border{
    return Task.CompletedTask;
   });
   record=Add("","\ue7c8",ToggleRecord);
+  quality=Add("","\ue713",ToggleQuality);
   account=Add("","\ue77b",()=>{
    close();
    if(Accounts.SteamStatus().Linked)Accounts.RequestSteamSignOut();
@@ -245,6 +247,13 @@ public sealed class SideMenu:Border{
  }
  void RefreshRecord(){
   record.Label.Text="Фоновая запись: "+(Recorder.Minutes==0?"выключена":"последние "+Recorder.Minutes+" мин");
+  quality.Label.Text="Качество записи: 1080p, "+Recorder.Fps+" кадр/с";
+ }
+ Task ToggleQuality(){
+  Recorder.ToggleFps();
+  RefreshRecord();
+  status.Text=Recorder.Fps==60?"60 кадров/с: плавнее, но нагрузка на видеокарту и размер файлов больше. Применится при следующем запуске игры.":"30 кадров/с: меньше нагрузка. Применится при следующем запуске игры.";
+  return Task.CompletedTask;
  }
  async Task ToggleRecord(){
   if(busy)return;

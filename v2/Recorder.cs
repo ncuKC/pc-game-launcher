@@ -5,9 +5,9 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class Recorder{
- sealed class Settings{public int Minutes{get;set;}public string Pipeline{get;set;}="";}
+ sealed class Settings{public int Minutes{get;set;}public string Pipeline{get;set;}="";public int Fps{get;set;}=30;}
  sealed record Pipe(string Name,string Pre,string Filter,string Encoder);
- const int Segment=4,Fps=30;
+ const int Segment=4;
  static readonly string SettingsFile=Path.Combine(Library.Root,"recorder.json");
  static readonly string Sessions=Path.Combine(Library.Root,"recordings");
  static Settings settings=Load();
@@ -18,6 +18,8 @@ public static class Recorder{
  static int restarts;
  public static string Problem="";
  public static int Minutes{get=>settings.Minutes;set{settings.Minutes=value;Save();}}
+ public static int Fps=>settings.Fps==60?60:30;
+ public static void ToggleFps(){settings.Fps=Fps==60?30:60;Save();}
  public static string PipelineName=>settings.Pipeline;
  public static bool Ready=>Clips.HasFfmpeg&&settings.Pipeline.Length>0;
  public static int NextMinutes()=>Minutes switch{0=>10,10=>20,20=>30,30=>60,_=>0};
@@ -32,14 +34,16 @@ public static class Recorder{
   }catch{}
  }
  static List<Pipe> All(){
-  string dda="ddagrab=0:framerate="+Fps+":draw_mouse=0";
+  int fps=Fps;
+  string rate=fps==60?"18M":"12M";
+  string dda="ddagrab=0:framerate="+fps+":draw_mouse=0";
   string hw="-filter_complex \""+dda+"\"";
-  string sw="-filter_complex \""+dda+",hwdownload,format=bgra,format=nv12\"";
-  string gdi="-f gdigrab -framerate "+Fps+" -draw_mouse 0 -i desktop -vf format=nv12";
-  string nv="-c:v h264_nvenc -preset p4 -rc cbr -b:v 12M";
-  string amf="-c:v h264_amf -quality speed -rc cbr -b:v 12M";
-  string qsv="-c:v h264_qsv -preset veryfast -b:v 12M";
-  string mf="-c:v h264_mf -rate_control cbr -b:v 12M -hw_encoding 1";
+  string sw="-filter_complex \""+dda+",hwdownload,format=bgra,scale=-2:'min(1080,ih)',format=nv12\"";
+  string gdi="-f gdigrab -framerate "+fps+" -draw_mouse 0 -i desktop -vf \"scale=-2:'min(1080,ih)',format=nv12\"";
+  string nv="-c:v h264_nvenc -preset p4 -rc cbr -b:v "+rate;
+  string amf="-c:v h264_amf -quality speed -rc cbr -b:v "+rate;
+  string qsv="-c:v h264_qsv -preset veryfast -b:v "+rate;
+  string mf="-c:v h264_mf -rate_control cbr -b:v "+rate+" -hw_encoding 1";
   const string dx="-init_hw_device d3d11va";
   return new List<Pipe>{
    new("nvenc-gpu",dx,hw,nv),
