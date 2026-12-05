@@ -19,6 +19,7 @@ public sealed class SideMenu:Border{
   public bool Danger;
   public string Name="";
   public string Description="";
+  public string BaseLabel="";
   public Func<string>? Live;
   public Func<Task> Run=()=>Task.CompletedTask;
  }
@@ -33,7 +34,7 @@ public sealed class SideMenu:Border{
  const double BarWidth=530;
  readonly Dictionary<string,List<Entry>> pages=new();
  List<Entry> entries=new();
- string build="main",page="main";
+ string build="main",page="main",storageSummary="";
  int mainIndex;
  readonly StackPanel list=new();
  readonly TextBlock status=new(){FontSize=22,Foreground=Ui.B("#FFE08A"),TextWrapping=TextWrapping.Wrap,LineHeight=30,Margin=new Thickness(0,22,0,0)};
@@ -49,6 +50,10 @@ public sealed class SideMenu:Border{
  Entry account=new();
  Entry record=new();
  Entry quality=new();
+ Entry stLauncher=new();
+ Entry stSteam=new();
+ Entry stClips=new();
+ Entry stCache=new();
  Entry? restart,shutdown,armed;
  DateTime armedAt;
  int index,closing;
@@ -111,6 +116,7 @@ public sealed class SideMenu:Border{
   Add("Продолжить","\ue768",()=>{close();return Task.CompletedTask;},"Закрыть меню и вернуться к списку игр.");
   Add("Свернуть лаунчер","\ue921",()=>{minimize();return Task.CompletedTask;},"Свернуть лаунчер в панель задач, чтобы увидеть рабочий стол или другие окна.");
   Sub("Запись и клипы","\ue714","rec","Просмотр и монтаж клипов, фоновая запись лаунчера и её качество.",()=>"Сейчас: "+(Recorder.Minutes==0?"фоновая запись выключена.":"последние "+Recorder.Minutes+" мин, 1080p, "+Recorder.Fps+" к/с."));
+  Sub("Хранилище","\ue8b7","storage","Сколько места занимают записи, клипы и кэш лаунчера, и очистка.",()=>storageSummary);
   Sub("Steam","\ue77b","steam","Список игр из аккаунта и вход в Steam.",()=>{
    var (linked,_,count)=Accounts.SteamStatus();
    return linked?"Вы вошли, игр в аккаунте: "+count+".":"Вход не выполнен.";
@@ -123,9 +129,15 @@ public sealed class SideMenu:Border{
    close();
    ClipEditor.Request();
    return Task.CompletedTask;
-  },"Просмотр записей Steam и фоновой записи лаунчера. Выберите запись, отметьте начало (А) и конец (Б), сохраните клип в «Видео\\Steam Clips» и поделитесь им: QR-код для телефона или копирование файла.");
+  },"Просмотр записей Steam и фоновой записи лаунчера. Выберите запись, посмотрите её кнопкой просмотра, отметьте начало (А) и конец (Б), сохраните клип в «Видео\\Steam Clips» и поделитесь им: QR-код для телефона или копирование файла.");
   record=Add("","\ue7c8",ToggleRecord,"Лаунчер сам записывает экран, когда запускается Steam-игра, и хранит последние 10, 20, 30 или 60 минут. Нажатие переключает значение. Звука в записи пока нет. Если включена запись Steam, отключите её, чтобы не нагружать видеокарту дважды.",false,"Фоновая запись");
   quality=Add("","\ue713",ToggleQuality,"1080p при 30 или 60 кадрах в секунду. 60 кадров плавнее, но нагрузка на видеокарту и размер файлов больше. Применится при следующем запуске игры.",false,"Качество записи");
+  Back();
+  Begin("storage");
+  stLauncher=Add("Записи лаунчера: …","\ue74d",()=>ClearStorage(stLauncher,true,ClearLauncher),"Фоновые записи, которые делает сам лаунчер (последние сессии). Нажатие очистит их. Уже сохранённые клипы не затрагиваются. Во время идущей записи очистка недоступна.",true,"Записи лаунчера");
+  stSteam=Add("Записи Steam: …","\ue74d",()=>ClearStorage(stSteam,true,ClearSteamRecordings),"Фоновые записи и клипы Steam в папке userdata\\…\\gamerecordings. Очистка удалит их безвозвратно. Недоступна, пока запущена игра.",true,"Записи Steam");
+  stClips=Add("Готовые клипы: …","\ue74d",()=>ClearStorage(stClips,true,ClearExportedClips),"Клипы, сохранённые вами в «Видео\\Steam Clips». Очистка удалит ВСЕ тамшние файлы без возможности восстановления. Если нужны только некоторые — удалите их вручную в проводнике.",true,"Готовые клипы");
+  stCache=Add("Кэш лаунчера: …","\ue74d",()=>ClearStorage(stCache,false,ClearCache),"Обложки, скриншоты, описания и новости, скачанные лаунчером. При необходимости скачаются заново; очистка безопасна.",false,"Кэш лаунчера");
   Back();
   Begin("steam");
   Add("Обновить список игр","\ue895",()=>{
@@ -169,7 +181,7 @@ public sealed class SideMenu:Border{
   pages[name]=new List<Entry>();
  }
  Entry Add(string text,string icon,Func<Task> run,string description,bool danger=false,string? name=null,Func<string>? live=null){
-  var entry=new Entry{Run=run,Danger=danger,Description=description,Name=name??text,Live=live};
+  var entry=new Entry{Run=run,Danger=danger,Description=description,Name=name??text,Live=live,BaseLabel=text};
   entry.Icon=new TextBlock{Text=icon,FontFamily=Icons,FontSize=24,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
   entry.Label=new TextBlock{Text=text,FontSize=24,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
   var grid=new Grid();
@@ -191,6 +203,10 @@ public sealed class SideMenu:Border{
  void Back(){
   Add("Назад","\ue72b",()=>{Go("main",true);return Task.CompletedTask;},"Вернуться в главное меню.");
  }
+ static void SetLabel(Entry entry,string text){
+  entry.BaseLabel=text;
+  entry.Label.Text=text;
+ }
  void Go(string name,bool animate){
   if(name!="main"&&page=="main")mainIndex=index;
   page=name;
@@ -202,6 +218,7 @@ public sealed class SideMenu:Border{
   ResetPower();
   Highlight(true);
   if(animate)Enter();
+  if(name=="storage")_=RefreshStorage();
  }
  void Enter(){
   var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
@@ -220,6 +237,47 @@ public sealed class SideMenu:Border{
   sideTitle.Text=entry.Name;
   var live=entry.Live?.Invoke()??"";
   sideText.Text=live.Length>0?entry.Description+"\n\n"+live:entry.Description;
+ }
+ async Task RefreshStorage(){
+  long launcher=0,steam=0,clips=0,cache=0;
+  try{
+   (launcher,steam,clips,cache)=await Task.Run(()=>(Storage.Size(Storage.Launcher),Storage.SizeAll(Storage.SteamRoots()),Storage.Size(Storage.Exported),Storage.SizeAll(Storage.CacheDirs())));
+  }catch{}
+  SetLabel(stLauncher,"Записи лаунчера: "+Storage.Format(launcher));
+  SetLabel(stSteam,"Записи Steam: "+Storage.Format(steam));
+  SetLabel(stClips,"Готовые клипы: "+Storage.Format(clips));
+  SetLabel(stCache,"Кэш лаунчера: "+Storage.Format(cache));
+  storageSummary="Всего занято: "+Storage.Format(launcher+steam+clips+cache)+".";
+  UpdateSide();
+ }
+ string ClearLauncher(){
+  if(Recorder.Recording)return "Сейчас идёт запись. Дождитесь конца игры.";
+  return Storage.Clear(new[]{Storage.Launcher});
+ }
+ string ClearSteamRecordings(){
+  if(GameRunning())return "Закройте игру, чтобы очистить записи Steam.";
+  return Storage.Clear(Storage.SteamRoots());
+ }
+ string ClearExportedClips()=>Storage.Clear(new[]{Storage.Exported});
+ string ClearCache()=>Storage.Clear(Storage.CacheDirs());
+ async Task ClearStorage(Entry entry,bool confirm,Func<string> work){
+  if(busy)return;
+  if(confirm&&!(armed==entry&&(DateTime.Now-armedAt).TotalSeconds<5)){
+   ResetPower();
+   armed=entry;
+   armedAt=DateTime.Now;
+   entry.Label.Text="Подтвердите: очистить";
+   status.Text="Нажмите ещё раз в течение 5 секунд. Это нельзя отменить.";
+   return;
+  }
+  ResetPower();
+  busy=true;
+  try{
+   status.Text="Очищаю…";
+   var result=await Task.Run(work);
+   await RefreshStorage();
+   status.Text=result;
+  }finally{busy=false;}
  }
  void SetBar(int percent){
   double target=BarWidth*Math.Clamp(percent,0,100)/100.0;
@@ -367,9 +425,10 @@ public sealed class SideMenu:Border{
   return Task.CompletedTask;
  }
  void ResetPower(){
-  armed=null;
-  if(restart!=null)restart.Label.Text="Перезагрузить ПК";
-  if(shutdown!=null)shutdown.Label.Text="Выключить ПК";
+  if(armed!=null){
+   armed.Label.Text=armed.BaseLabel;
+   armed=null;
+  }
  }
  Task Power(Entry entry,string flag){
   bool off=flag=="/s";
