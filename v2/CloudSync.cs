@@ -81,8 +81,6 @@ public static class CloudSync{
   EnumWindows((window,_)=>{
    try{
     if(!IsWindowVisible(window))return true;
-    var text=new StringBuilder(256);
-    if(GetWindowText(window,text,256)==0)return true;
     if(!GetWindowRect(window,out var rect)||rect.Right-rect.Left<240||rect.Bottom-rect.Top<120)return true;
     GetWindowThreadProcessId(window,out var pid);
     if(pid==0||pid==Environment.ProcessId)return true;
@@ -125,7 +123,7 @@ public static class CloudSync{
    if(other!=0&&other!=mine)AttachThreadInput(mine,other,false);
   }catch{}
  }
- static async Task Handle(IntPtr target,Func<bool> done){
+ static async Task Handle(IntPtr target,Func<bool> done,bool sticky=false){
   await Task.Delay(800);
   if(done()||!IsWindow(target)){Log("окно уже закрыто или готово: "+Describe(target));return;}
   Focus(target);
@@ -137,7 +135,8 @@ public static class CloudSync{
   }
   Log("управление курсором: "+Describe(target));
   var handle=target;
-  PadMouse.Start(()=>IsWindow(handle)&&!done(),180,cx,cy);
+  if(sticky)PadMouse.Start(()=>!done(),300,cx,cy);
+  else PadMouse.Start(()=>IsWindow(handle)&&!done(),180,cx,cy);
  }
  static async Task<IntPtr> NewWindow(HashSet<IntPtr> seen,Func<bool> done,int seconds){
   for(int i=0;i<seconds*2;i++){
@@ -149,12 +148,12 @@ public static class CloudSync{
   }
   return IntPtr.Zero;
  }
- static async Task Dialogs(Func<bool> done,int seconds){
+ static async Task Dialogs(Func<bool> done,int seconds,bool sticky=false){
   var seen=new HashSet<IntPtr>(SteamWindows());
   for(int i=0;i<seconds*2;i++){
    await Task.Delay(500);
    if(done()){Log("установка: окон больше нет, завершаем");break;}
-   if(PadMouse.Active)continue;
+   if(PadMouse.Active&&!sticky)continue;
    IntPtr target=IntPtr.Zero;
    foreach(var window in SteamWindows()){
     if(!seen.Contains(window)){target=window;break;}
@@ -162,7 +161,12 @@ public static class CloudSync{
    if(target==IntPtr.Zero)continue;
    seen.Add(target);
    Log("новое окно: "+Describe(target));
-   await Handle(target,done);
+   if(PadMouse.Active){
+    await Task.Delay(500);
+    if(IsWindow(target)&&!done())Focus(target);
+    continue;
+   }
+   await Handle(target,done,sticky);
   }
  }
  public static async Task<bool> PointAtSteam(){
@@ -250,6 +254,7 @@ public static class CloudSync{
   }
   var baseline=new HashSet<IntPtr>(SteamWindows());
   DateTime? manifestAt=null;
+  DateTime? idleSince=null;
   DateTime checkedAt=DateTime.MinValue;
   bool dialogs=false;
   Func<bool> done=()=>{
@@ -257,10 +262,13 @@ public static class CloudSync{
    manifestAt??=DateTime.Now;
    if((DateTime.Now-manifestAt.Value).TotalSeconds<8)return false;
    if((DateTime.Now-checkedAt).TotalMilliseconds>600){
-    dialogs=DialogOpen(baseline);
+    bool now=DialogOpen(baseline);
     checkedAt=DateTime.Now;
+    if(now!=dialogs){dialogs=now;Log(now?"есть окно установщика":"окон установщика нет");}
+    if(dialogs)idleSince=null;
+    else idleSince??=DateTime.Now;
    }
-   return !dialogs;
+   return !dialogs&&idleSince!=null&&(DateTime.Now-idleSince.Value).TotalSeconds>=10;
   };
   var seen=new HashSet<IntPtr>(SteamWindows());
   var window=await NewWindow(seen,done,7);
@@ -271,14 +279,14 @@ public static class CloudSync{
   if(window==IntPtr.Zero&&!done()){
    Open("steam://nav/games/details/"+id);
    await PointAtSteam();
-   await Dialogs(done,180);
+   await Dialogs(done,180,true);
    return SteamUninstall.ManifestExists(id);
   }
   if(window!=IntPtr.Zero){
    Log("первое окно: "+Describe(window));
-   await Handle(window,done);
+   await Handle(window,done,true);
   }
-  await Dialogs(done,180);
+  await Dialogs(done,300,true);
   Log("установка "+id+": конец");
   return SteamUninstall.ManifestExists(id);
  }
