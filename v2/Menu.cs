@@ -17,6 +17,8 @@ public sealed class SideMenu:Border{
   public ScaleTransform Scale=new(1,1);
   public TranslateTransform Shift=new(0,0);
   public bool Danger;
+  public string Name="";
+  public string Description="";
   public Func<Task> Run=()=>Task.CompletedTask;
  }
  static Color Hex(string text)=>(Color)ColorConverter.ConvertFromString(text);
@@ -30,7 +32,9 @@ public sealed class SideMenu:Border{
  const double BarWidth=530;
  readonly List<Entry> entries=new();
  readonly StackPanel list=new();
- readonly TextBlock status=new(){FontSize=20,Foreground=Ui.B("#C6D4DF"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(36,10,36,0)};
+ readonly TextBlock status=new(){FontSize=22,Foreground=Ui.B("#FFE08A"),TextWrapping=TextWrapping.Wrap,LineHeight=30,Margin=new Thickness(0,22,0,0)};
+ readonly TextBlock sideTitle=new(){FontSize=30,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap};
+ readonly TextBlock sideText=new(){FontSize=22,Foreground=Ui.B("#C6D4DF"),TextWrapping=TextWrapping.Wrap,LineHeight=32,Margin=new Thickness(0,14,0,0)};
  readonly TranslateTransform slide=new(-90,0);
  readonly Border updateCard=new(){CornerRadius=new CornerRadius(14),Padding=new Thickness(18,14,18,16),Margin=new Thickness(36,0,36,18),Background=Ui.B("#1FFFFFFF"),Visibility=Visibility.Collapsed};
  readonly TextBlock updateTitle=new(){FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis};
@@ -47,17 +51,41 @@ public sealed class SideMenu:Border{
  bool busy,open;
  public bool IsOpen=>open;
  public SideMenu(Action close,Action quit,Action minimize){
-  Width=640;
+  Width=1260;
   HorizontalAlignment=HorizontalAlignment.Left;
-  Background=new LinearGradientBrush(Hex("#F2203246"),Hex("#EB0B1119"),0);
-  BorderBrush=new SolidColorBrush(Color.FromArgb(0x55,255,255,255));
-  BorderThickness=new Thickness(0,0,1,0);
   Visibility=Visibility.Collapsed;
   Opacity=0;
-  Effect=new DropShadowEffect{BlurRadius=60,ShadowDepth=0,Opacity=.8,Color=Colors.Black};
   RenderTransform=slide;
+  var panel=new Border{
+   Width=640,
+   HorizontalAlignment=HorizontalAlignment.Left,
+   Background=new LinearGradientBrush(Hex("#F2203246"),Hex("#EB0B1119"),0),
+   BorderBrush=new SolidColorBrush(Color.FromArgb(0x55,255,255,255)),
+   BorderThickness=new Thickness(0,0,1,0),
+   Effect=new DropShadowEffect{BlurRadius=60,ShadowDepth=0,Opacity=.8,Color=Colors.Black}
+  };
   var root=new StackPanel();
-  Child=root;
+  panel.Child=root;
+  var sideStack=new StackPanel();
+  sideStack.Children.Add(sideTitle);
+  sideStack.Children.Add(sideText);
+  sideStack.Children.Add(status);
+  var side=new Border{
+   Width=560,
+   HorizontalAlignment=HorizontalAlignment.Left,
+   VerticalAlignment=VerticalAlignment.Top,
+   Margin=new Thickness(672,40,0,0),
+   Padding=new Thickness(30,26,30,30),
+   CornerRadius=new CornerRadius(18),
+   Background=Ui.B("#E6101A26"),
+   BorderBrush=Ui.B("#33FFFFFF"),
+   BorderThickness=new Thickness(1),
+   Child=sideStack
+  };
+  var layout=new Grid();
+  layout.Children.Add(panel);
+  layout.Children.Add(side);
+  Child=layout;
   var header=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(36,40,36,4)};
   header.Children.Add(new TextBlock{Text="\ue700",FontFamily=Icons,FontSize=34,Foreground=new SolidColorBrush(Accent),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,18,0)});
   header.Children.Add(new TextBlock{Text="Меню",FontSize=44,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center});
@@ -74,30 +102,29 @@ public sealed class SideMenu:Border{
   updateCard.Child=cardPanel;
   root.Children.Add(updateCard);
   root.Children.Add(list);
-  root.Children.Add(status);
   updateTimer.Tick+=(_,_)=>RefreshUpdate();
-  Add("Продолжить","\ue768",()=>{close();return Task.CompletedTask;});
-  Add("Свернуть лаунчер","\ue921",()=>{minimize();return Task.CompletedTask;});
+  Add("Продолжить","\ue768",()=>{close();return Task.CompletedTask;},"Закрыть меню и вернуться к списку игр.");
+  Add("Свернуть лаунчер","\ue921",()=>{minimize();return Task.CompletedTask;},"Свернуть лаунчер в панель задач, чтобы увидеть рабочий стол или другие окна.");
   Add("Обновить список игр","\ue895",()=>{
    close();
    OwnedSync.Request();
    return Task.CompletedTask;
-  });
+  },"Заново загрузить игры из аккаунта Steam. Список кэшируется на 10 минут; здесь его можно обновить сразу.");
   Add("Записи игр (клипы)","\ue714",()=>{
    close();
    ClipEditor.Request();
    return Task.CompletedTask;
-  });
-  record=Add("","\ue7c8",ToggleRecord);
-  quality=Add("","\ue713",ToggleQuality);
+  },"Просмотр записей Steam и фоновой записи лаунчера. Выберите запись, отметьте начало (А) и конец (Б), сохраните клип в «Видео\\Steam Clips» и поделитесь им: QR-код для телефона или копирование файла.");
+  record=Add("","\ue7c8",ToggleRecord,"Лаунчер сам записывает экран, когда запускается Steam-игра, и хранит последние 10, 20, 30 или 60 минут. Нажатие переключает значение. Звука в записи пока нет. Если включена запись Steam, отключите её, чтобы не нагружать видеокарту дважды.",false,"Фоновая запись");
+  quality=Add("","\ue713",ToggleQuality,"1080p при 30 или 60 кадрах в секунду. 60 кадров плавнее, но нагрузка на видеокарту и размер файлов больше. Применится при следующем запуске игры.",false,"Качество записи");
   account=Add("","\ue77b",()=>{
    close();
    if(Accounts.SteamStatus().Linked)Accounts.RequestSteamSignOut();
    else Accounts.RequestSteam();
    return Task.CompletedTask;
-  });
-  autostart=Add("","\ue713",ToggleAutostart);
-  Add("Проверить и обновить лаунчер","\ue896",Install);
+  },"Вход нужен, чтобы лаунчер показывал игры Steam. Выход скрывает игры Steam; Epic, GOG и «Свои» остаются.",false,"Аккаунт Steam");
+  autostart=Add("","\ue713",ToggleAutostart,"Запускать лаунчер вместе с Windows.",false,"Автозапуск Windows");
+  Add("Проверить и обновить лаунчер","\ue896",Install,"Проверить новую версию лаунчера и установить её. Если запущена игра, установку нужно повторить после её закрытия.");
   Add("Перезапустить лаунчер","\ue117",()=>{
    try{
     var exe=Environment.ProcessPath;
@@ -108,16 +135,17 @@ public sealed class SideMenu:Border{
    }catch{}
    quit();
    return Task.CompletedTask;
-  });
-  restart=Add("Перезагрузить ПК","\ue72c",()=>Power(restart!,"/r"),true);
-  shutdown=Add("Выключить ПК","\ue7e8",()=>Power(shutdown!,"/s"),true);
-  Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;});
+  },"Закрыть лаунчер и снова открыть его через несколько секунд.");
+  restart=Add("Перезагрузить ПК","\ue72c",()=>Power(restart!,"/r"),"Перезагрузить компьютер. Нужно нажать ещё раз в течение 5 секунд.",true);
+  shutdown=Add("Выключить ПК","\ue7e8",()=>Power(shutdown!,"/s"),"Выключить компьютер. Нужно нажать ещё раз в течение 5 секунд.",true);
+  Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;},"Полностью закрыть лаунчер. Фоновая запись остановится.");
   RefreshAutostart();
   RefreshAccount();
   RefreshRecord();
+  UpdateSide();
  }
- Entry Add(string text,string icon,Func<Task> run,bool danger=false){
-  var entry=new Entry{Run=run,Danger=danger};
+ Entry Add(string text,string icon,Func<Task> run,string description,bool danger=false,string? name=null){
+  var entry=new Entry{Run=run,Danger=danger,Description=description,Name=name??text};
   entry.Icon=new TextBlock{Text=icon,FontFamily=Icons,FontSize=24,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
   entry.Label=new TextBlock{Text=text,FontSize=24,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
   var grid=new Grid();
@@ -133,6 +161,12 @@ public sealed class SideMenu:Border{
   list.Children.Add(entry.Box);
   entries.Add(entry);
   return entry;
+ }
+ void UpdateSide(){
+  if(entries.Count==0)return;
+  var entry=entries[Math.Clamp(index,0,entries.Count-1)];
+  sideTitle.Text=entry.Name;
+  sideText.Text=entry.Description;
  }
  void SetBar(int percent){
   double target=BarWidth*Math.Clamp(percent,0,100)/100.0;
@@ -195,6 +229,7 @@ public sealed class SideMenu:Border{
  public void Move(int delta){
   if(armed!=null){ResetPower();status.Text="";}
   index=((index+delta)%entries.Count+entries.Count)%entries.Count;
+  status.Text="";
   Highlight(false);
  }
  public async void Activate(){
@@ -207,6 +242,7 @@ public sealed class SideMenu:Border{
   await entry.Run();
  }
  void Highlight(bool instant){
+  UpdateSide();
   for(int i=0;i<entries.Count;i++){
    var entry=entries[i];
    bool on=i==index;
@@ -243,16 +279,16 @@ public sealed class SideMenu:Border{
  }
  void RefreshAccount(){
   var (linked,_,count)=Accounts.SteamStatus();
-  account.Label.Text=linked?"Выйти из Steam (игр в аккаунте: "+count+")":"Войти в Steam и синхронизировать";
+  account.Label.Text=linked?"Выйти из Steam (игр: "+count+")":"Войти в Steam";
  }
  void RefreshRecord(){
-  record.Label.Text="Фоновая запись: "+(Recorder.Minutes==0?"выключена":"последние "+Recorder.Minutes+" мин");
-  quality.Label.Text="Качество записи: 1080p, "+Recorder.Fps+" кадр/с";
+  record.Label.Text="Фоновая запись: "+(Recorder.Minutes==0?"выключена":Recorder.Minutes+" мин");
+  quality.Label.Text="Качество: 1080p, "+Recorder.Fps+" к/с";
  }
  Task ToggleQuality(){
   Recorder.ToggleFps();
   RefreshRecord();
-  status.Text=Recorder.Fps==60?"60 кадров/с: плавнее, но нагрузка на видеокарту и размер файлов больше. Применится при следующем запуске игры.":"30 кадров/с: меньше нагрузка. Применится при следующем запуске игры.";
+  status.Text=Recorder.Fps==60?"Выбрано 60 кадров/с. Применится при следующем запуске игры.":"Выбрано 30 кадров/с. Применится при следующем запуске игры.";
   return Task.CompletedTask;
  }
  async Task ToggleRecord(){
@@ -272,7 +308,7 @@ public sealed class SideMenu:Border{
    }
    Recorder.Minutes=next;
    RefreshRecord();
-   status.Text=next==0?"Фоновая запись выключена.":"Запись включается при запуске Steam-игры (кодек: "+Recorder.PipelineName+"). Клипы — «Записи игр». Звука в записи пока нет. Отключите запись Steam, чтобы не нагружать видеокарту дважды.";
+   status.Text=next==0?"Фоновая запись выключена.":"Запись включена: последние "+next+" мин (кодек: "+Recorder.PipelineName+"). Начнётся при запуске Steam-игры.";
   }finally{busy=false;}
  }
  Task ToggleAutostart(){
