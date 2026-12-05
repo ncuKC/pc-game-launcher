@@ -11,7 +11,7 @@ public sealed class ClipEditor:Grid{
  struct XState{public uint Packet;public ushort Buttons;public byte Left;public byte Right;public short LX;public short LY;public short RX;public short RY;}
  [DllImport("xinput1_4.dll",EntryPoint="XInputGetState")]
  static extern uint XInputGetState(uint index,out XState state);
- const ushort Up=0x0001,Down=0x0002,Left=0x0004,Right=0x0008,Lb=0x0100,Rb=0x0200,BtnA=0x1000,BtnB=0x2000,BtnX=0x4000,BtnY=0x8000;
+ const ushort Up=0x0001,Down=0x0002,Left=0x0004,Right=0x0008,BtnStart=0x0010,Lb=0x0100,Rb=0x0200,BtnA=0x1000,BtnB=0x2000,BtnX=0x4000,BtnY=0x8000;
  const double TrackWidth=1500;
  public static event Action? Requested;
  public static void Request()=>Requested?.Invoke();
@@ -22,6 +22,7 @@ public sealed class ClipEditor:Grid{
  readonly StackPanel listPanel=new(){Margin=new Thickness(80,210,0,0),Width=1700,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly Border frameBox=new(){Width=1200,Height=675,Background=Brushes.Black,CornerRadius=new CornerRadius(10),Margin=new Thickness(360,170,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,ClipToBounds=true,Visibility=Visibility.Collapsed};
  readonly Image frame=new(){Stretch=Stretch.Uniform};
+ readonly MediaElement player=new(){LoadedBehavior=MediaState.Manual,UnloadedBehavior=MediaState.Manual,Stretch=Stretch.Uniform,Volume=1,Visibility=Visibility.Collapsed};
  readonly Border sharePanel=new(){Width=1200,Height=675,Background=Ui.B("#F20B0F15"),CornerRadius=new CornerRadius(10),Margin=new Thickness(360,170,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,Visibility=Visibility.Collapsed};
  readonly Image qrImage=new(){Width=420,Height=420,Stretch=Stretch.Uniform};
  readonly TextBlock shareUrl=new(){FontSize=28,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,18,0,0)};
@@ -33,10 +34,10 @@ public sealed class ClipEditor:Grid{
  List<Recording> items=new();
  Recording? current;
  ClipShare? share;
- string? lastFile;
+ string? lastFile,previewFile;
  int mode,selected,frameSwitch;
- double position,pointA,pointB=-1,hold;
- bool busy,frameBusy;
+ double position,pointA,pointB=-1,hold,previewStart,seekTo;
+ bool busy,frameBusy,playing;
  DateTime frameDue=DateTime.MaxValue,last=DateTime.Now,repeatAt=DateTime.MinValue,ignoreUntil=DateTime.MinValue;
  ushort before;
  bool ltBefore,rtBefore;
@@ -47,8 +48,20 @@ public sealed class ClipEditor:Grid{
   canvas.Children.Add(new TextBlock{Text="Записи игр",FontSize=44,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Margin=new Thickness(80,50,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left});
   canvas.Children.Add(message);
   canvas.Children.Add(listPanel);
-  frameBox.Child=frame;
+  var stage=new Grid();
+  stage.Children.Add(frame);
+  stage.Children.Add(player);
+  frameBox.Child=stage;
   canvas.Children.Add(frameBox);
+  player.MediaOpened+=(_,_)=>{
+   if(seekTo>0.05)player.Position=TimeSpan.FromSeconds(seekTo);
+  };
+  player.MediaEnded+=(_,_)=>{StopPlay();Show();};
+  player.MediaFailed+=(_,e)=>{
+   StopPlay();
+   Show();
+   message.Text="Не удалось воспроизвести (кодек не поддерживается Windows): "+e.ErrorException?.Message;
+  };
   RenderOptions.SetBitmapScalingMode(qrImage,BitmapScalingMode.NearestNeighbor);
   var shareStack=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
   shareStack.Children.Add(new Border{Background=Brushes.White,Padding=new Thickness(20),CornerRadius=new CornerRadius(12),HorizontalAlignment=HorizontalAlignment.Center,Child=qrImage});
@@ -112,6 +125,7 @@ public sealed class ClipEditor:Grid{
   if(mode==1)Show();
  }
  void CloseAll(){
+  StopPlay();
   mode=0;
   timer.Stop();
   current=null;
@@ -124,6 +138,57 @@ public sealed class ClipEditor:Grid{
   try{share?.Dispose();}catch{}
   share=null;
  }
+ void StopPlay(){
+  bool was=playing;
+  playing=false;
+  if(!was&&previewFile==null)return;
+  try{player.Stop();}catch{}
+  player.Source=null;
+  player.Visibility=Visibility.Collapsed;
+  if(previewFile!=null){
+   var file=previewFile;
+   previewFile=null;
+   _=Task.Run(async()=>{
+    await Task.Delay(700);
+    try{File.Delete(file);}catch{}
+   });
+  }
+  if(was)frameDue=DateTime.Now.AddMilliseconds(100);
+ }
+ async void TogglePlay(){
+  if(current==null||busy||mode!=2)return;
+  if(playing){
+   StopPlay();
+   Show();
+   return;
+  }
+  var item=current;
+  busy=true;
+  message.Text="Готовлю просмотр…";
+  (string Path,double Start)? prepared=null;
+  try{prepared=await Clips.Preview(item,position,45);}catch{}
+  busy=false;
+  if(current!=item||mode!=2){
+   if(prepared!=null){
+    var stale=prepared.Value.Path;
+    try{File.Delete(stale);}catch{}
+   }
+   return;
+  }
+  if(prepared==null){
+   message.Text="Не удалось подготовить просмотр";
+   return;
+  }
+  message.Text="";
+  previewFile=prepared.Value.Path;
+  previewStart=prepared.Value.Start;
+  seekTo=Math.Max(0,position-previewStart);
+  player.Visibility=Visibility.Visible;
+  player.Source=new Uri(previewFile);
+  playing=true;
+  player.Play();
+  Show();
+ }
  void Show(){
   bool edit=mode>=2;
   listPanel.Visibility=edit?Visibility.Collapsed:Visibility.Visible;
@@ -133,7 +198,7 @@ public sealed class ClipEditor:Grid{
   info.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
   switch(mode){
    case 2:
-    Ui.Hints(hint,("◄►","Двигать"),("LB/RB","±10 с"),("LT/RT","±60 с"),("X","Точка А"),("Y","Точка Б"),("A","Сохранить"),("B","Назад"));
+    Ui.Hints(hint,("≡",playing?"Пауза":"Просмотр"),("◄►","Двигать"),("LB/RB","±10 с"),("LT/RT","±60 с"),("X","Точка А"),("Y","Точка Б"),("A","Сохранить"),("B","Назад"));
     break;
    case 3:
     Ui.Hints(hint,("B","Закрыть окно передачи"));
@@ -165,7 +230,7 @@ public sealed class ClipEditor:Grid{
   Canvas.SetLeft(markA,pointA/length*TrackWidth-3);
   markB.Visibility=pointB>=0?Visibility.Visible:Visibility.Collapsed;
   Canvas.SetLeft(markB,endPoint/length*TrackWidth-3);
-  info.Text="Сейчас "+Fmt(position)+" / "+Fmt(length)+"     ·     А: "+Fmt(pointA)+"     ·     Б: "+(pointB>=0?Fmt(pointB):"конец")+"     ·     длина "+Fmt(endPoint-pointA);
+  info.Text=(playing?"▶  ":"")+"Сейчас "+Fmt(position)+" / "+Fmt(length)+"     ·     А: "+Fmt(pointA)+"     ·     Б: "+(pointB>=0?Fmt(pointB):"конец")+"     ·     длина "+Fmt(endPoint-pointA);
  }
  async void OpenRecording(Recording item){
   if(busy)return;
@@ -211,11 +276,12 @@ public sealed class ClipEditor:Grid{
    }catch{}
   }
   frameBusy=false;
-  if(current==item&&Math.Abs(position-target)>.05)frameDue=DateTime.Now.AddMilliseconds(100);
+  if(current==item&&!playing&&Math.Abs(position-target)>.05)frameDue=DateTime.Now.AddMilliseconds(100);
  }
  async void Save(){
   var item=current;
   if(item==null||busy)return;
+  StopPlay();
   busy=true;
   message.Text="Сохраняю клип…";
   double start=pointA;
@@ -319,6 +385,11 @@ public sealed class ClipEditor:Grid{
    return;
   }
   if(current==null)return;
+  if(playing){
+   position=Math.Clamp(previewStart+player.Position.TotalSeconds,0,current.Length);
+   Update();
+  }
+  if((pressed&BtnStart)!=0)TogglePlay();
   double delta=0;
   if((pressed&Left)!=0){delta-=1;repeatAt=now.AddMilliseconds(350);}
   if((pressed&Right)!=0){delta+=1;repeatAt=now.AddMilliseconds(350);}
@@ -335,6 +406,7 @@ public sealed class ClipEditor:Grid{
    delta+=lx*(3+hold*20)*dt;
   }else hold=0;
   if(delta!=0){
+   if(playing){StopPlay();Show();}
    position=Math.Clamp(position+delta,0,current.Length);
    Update();
    frameDue=now.AddMilliseconds(250);
@@ -351,6 +423,7 @@ public sealed class ClipEditor:Grid{
   }
   if((pressed&BtnA)!=0)Save();
   if((pressed&BtnB)!=0&&!busy){
+   StopPlay();
    mode=1;
    current=null;
    frame.Source=null;
@@ -358,7 +431,7 @@ public sealed class ClipEditor:Grid{
    Show();
    return;
   }
-  if(frameDue<=now&&!frameBusy){
+  if(!playing&&frameDue<=now&&!frameBusy){
    frameDue=DateTime.MaxValue;
    LoadFrame();
   }

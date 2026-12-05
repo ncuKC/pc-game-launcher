@@ -233,9 +233,7 @@ public static class Clips{
   }catch{return null;}
   finally{try{File.Delete(temp);}catch{}}
  }
- public static async Task<(bool Ok,string Message,string? File)> Export(Recording recording,double start,double end){
-  if(!HasFfmpeg)return (false,"ffmpeg не установлен",null);
-  if(end-start<0.5)return (false,"Клип слишком короткий",null);
+ static async Task<bool> Cut(Recording recording,double start,double end,string output){
   int from=Math.Clamp((int)(start/recording.Chunk),0,recording.Count-1);
   int to=Math.Clamp((int)(end/recording.Chunk),from,recording.Count-1);
   var temp=Path.Combine(Path.GetTempPath(),"sc_clip_"+Guid.NewGuid().ToString("N"));
@@ -247,21 +245,37 @@ public static class Clips{
     await Join(recording.Dir,stream,from,to,file);
     inputs.Add(file);
    }
-   if(inputs.Count==0)return (false,"В записи нет данных",null);
-   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Steam Clips");
-   Directory.CreateDirectory(folder);
-   var safe=new string(recording.Name.Select(ch=>Path.GetInvalidFileNameChars().Contains(ch)?'_':ch).ToArray());
-   var output=Path.Combine(folder,safe+"_"+recording.Start.AddSeconds(start).ToString("yyyy-MM-dd_HH-mm-ss")+".mp4");
+   if(inputs.Count==0)return false;
    double offset=Math.Max(0,start-from*recording.Chunk);
    var args=new StringBuilder("-y -v error");
    foreach(var file in inputs)args.Append(" -ss ").Append(Fmt(offset)).Append(" -i \"").Append(file).Append('"');
    args.Append(" -t ").Append(Fmt(end-start));
    for(int index=0;index<inputs.Count;index++)args.Append(" -map ").Append(index);
    args.Append(" -c copy -movflags +faststart \"").Append(output).Append('"');
-   bool ok=await Run(args.ToString());
-   if(!ok||!File.Exists(output))return (false,"Не удалось собрать видео (ffmpeg вернул ошибку)",null);
+   return await Run(args.ToString())&&File.Exists(output);
+  }catch{return false;}
+  finally{try{Directory.Delete(temp,true);}catch{}}
+ }
+ public static async Task<(string Path,double Start)?> Preview(Recording recording,double position,double seconds){
+  if(!HasFfmpeg)return null;
+  int index=Math.Clamp((int)(position/recording.Chunk),0,recording.Count-1);
+  double start=index*recording.Chunk;
+  double end=Math.Min(recording.Length,start+seconds+recording.Chunk);
+  if(end-start<0.5)return null;
+  var output=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"sc_preview_"+Guid.NewGuid().ToString("N")+".mp4");
+  if(!await Cut(recording,start,end,output))return null;
+  return (output,start);
+ }
+ public static async Task<(bool Ok,string Message,string? File)> Export(Recording recording,double start,double end){
+  if(!HasFfmpeg)return (false,"ffmpeg не установлен",null);
+  if(end-start<0.5)return (false,"Клип слишком короткий",null);
+  try{
+   var folder=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Steam Clips");
+   Directory.CreateDirectory(folder);
+   var safe=new string(recording.Name.Select(ch=>System.IO.Path.GetInvalidFileNameChars().Contains(ch)?'_':ch).ToArray());
+   var output=System.IO.Path.Combine(folder,safe+"_"+recording.Start.AddSeconds(start).ToString("yyyy-MM-dd_HH-mm-ss")+".mp4");
+   if(!await Cut(recording,start,end,output))return (false,"Не удалось собрать видео (ffmpeg вернул ошибку)",null);
    return (true,"Сохранено: "+output,output);
   }catch(Exception ex){return (false,"Ошибка: "+ex.Message,null);}
-  finally{try{Directory.Delete(temp,true);}catch{}}
  }
 }
