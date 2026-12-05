@@ -30,7 +30,8 @@ public sealed class SideMenu:Border{
  static readonly Brush Dark=new SolidColorBrush(Hex("#0E141B"));
  static readonly FontFamily Icons=new("Segoe MDL2 Assets");
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
- const string RunName="SteamConsoleLauncher";
+ const string RunName="PCGameLauncher";
+ const string OldRunName="SteamConsoleLauncher";
  const double BarWidth=530;
  readonly Dictionary<string,List<Entry>> pages=new();
  List<Entry> entries=new();
@@ -366,12 +367,16 @@ public sealed class SideMenu:Border{
   }
  }
  static bool AutostartOn(){
-  try{using var key=Registry.CurrentUser.OpenSubKey(RunKey);return key?.GetValue(RunName)!=null;}catch{return false;}
+  try{
+   using var key=Registry.CurrentUser.OpenSubKey(RunKey);
+   return key?.GetValue(RunName)!=null||key?.GetValue(OldRunName)!=null;
+  }catch{return false;}
  }
  static bool SetAutostart(bool on){
   try{
    using var key=Registry.CurrentUser.CreateSubKey(RunKey);
    if(key==null)return false;
+   key.DeleteValue(OldRunName,false);
    if(on){
     var exe=Environment.ProcessPath;
     if(string.IsNullOrEmpty(exe))return false;
