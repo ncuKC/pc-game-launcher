@@ -6,6 +6,7 @@ public static class Program{
  public static bool Crashed;
  static string Flag=>Path.Combine(Library.Root,"clean_exit.flag");
  static string RestartLog=>Path.Combine(Library.Root,"restarts.log");
+ static string CrashLog=>Path.Combine(Library.Root,"crash.log");
  public static void MarkClean(){
   try{
    Directory.CreateDirectory(Library.Root);
@@ -14,6 +15,12 @@ public static class Program{
  }
  public static void ClearClean(){
   try{if(File.Exists(Flag))File.Delete(Flag);}catch{}
+ }
+ static void LogCrash(object? error){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   File.AppendAllText(CrashLog,DateTime.Now.ToString("O",CultureInfo.InvariantCulture)+"  "+error+Environment.NewLine+Environment.NewLine);
+  }catch{}
  }
  static void StartWatcher(){
   try{
@@ -66,14 +73,22 @@ public static class Program{
   Crashed=args.Contains("--crashed");
   ClearClean();
   StartWatcher();
-  AppDomain.CurrentDomain.UnhandledException+=(_,_)=>Environment.Exit(1);
+  AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{
+   LogCrash(e.ExceptionObject);
+   Environment.Exit(1);
+  };
   var app=new Application();
   app.DispatcherUnhandledException+=(_,e)=>{
+   LogCrash(e.Exception);
    e.Handled=true;
    Environment.Exit(1);
   };
   var window=new MainWindow();
   window.Closed+=(_,_)=>MarkClean();
+  window.Loaded+=(_,_)=>{
+   if(!Crashed)return;
+   try{new RestartNotice().Show();}catch{}
+  };
   SelfUpdate.Attach(window);
   app.Run(window);
  }

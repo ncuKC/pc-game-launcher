@@ -272,7 +272,7 @@ public sealed class SideMenu:Border{
     var message=await SelfUpdate.Run(true);
     if(SelfUpdate.State!=SelfUpdate.Phase.Ready){status.Text=message;return;}
    }
-   if(GameRunning()){status.Text="Обновление загружено. Завершите игру, чтобы установить.";return;}
+   if(GameRunning()){status.Text="Обновление "+SelfUpdate.Version+" загружено. Завершите игру, чтобы установить.";return;}
    status.Text="Применение обновления…";
    if(!SelfUpdate.InstallAndRestart())status.Text="Обновление не применено.";
   }catch(Exception ex){status.Text="Обновление не применено: "+ex.Message;}
