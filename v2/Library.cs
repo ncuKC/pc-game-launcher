@@ -3,7 +3,36 @@ using Microsoft.Win32;
 namespace ConsoleLauncher;
 public sealed record Game(string Id,string Name,bool Installed,long LastPlayed,string Store="Steam",string Launch="",string Args="",string Dir="",string Watch="");
 public static class Library{
- public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SteamConsoleLauncher");
+ public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PCGameLauncher");
+ static Library(){
+  Migrate();
+ }
+ static void Migrate(){
+  try{
+   var old=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SteamConsoleLauncher");
+   if(!Directory.Exists(old))return;
+   using var mutex=new Mutex(false,"Local\\PCGameLauncherMigrate");
+   bool held=false;
+   try{held=mutex.WaitOne(5000);}catch(AbandonedMutexException){held=true;}
+   try{
+    Directory.CreateDirectory(Root);
+    foreach(var path in Directory.GetFileSystemEntries(old)){
+     var name=Path.GetFileName(path);
+     if(name.Equals("current",StringComparison.OrdinalIgnoreCase)||name.Equals("packages",StringComparison.OrdinalIgnoreCase))continue;
+     if(name.StartsWith("Update",StringComparison.OrdinalIgnoreCase)||name.StartsWith(".")||name.StartsWith("sq.",StringComparison.OrdinalIgnoreCase))continue;
+     if(name.StartsWith("velopack",StringComparison.OrdinalIgnoreCase)||name.StartsWith("app-",StringComparison.OrdinalIgnoreCase))continue;
+     var target=Path.Combine(Root,name);
+     if(File.Exists(target)||Directory.Exists(target))continue;
+     try{
+      if(Directory.Exists(path))Directory.Move(path,target);
+      else File.Move(path,target);
+     }catch{}
+    }
+   }finally{
+    if(held){try{mutex.ReleaseMutex();}catch{}}
+   }
+  }catch{}
+ }
  sealed class Saved{public string Id{get;set;}="";public string Name{get;set;}="";public long LastPlayed{get;set;}}
  static string SteamPath()=>Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Steam");
  static Dictionary<string,string> Fields(string text){

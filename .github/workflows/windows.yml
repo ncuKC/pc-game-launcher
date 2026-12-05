@@ -24,7 +24,9 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Generate application icon
         shell: pwsh
-        run: ./tools/Make-Icon.ps1
+        run: |
+          ./tools/Make-Icon.ps1
+          if (!(Test-Path src/launcher.ico)) { throw 'launcher.ico missing' }
       - name: Set build version
         shell: pwsh
         run: |
@@ -64,14 +66,14 @@ jobs:
         run: |
           dotnet tool install --global vpk --version 1.2.161
           if ($LASTEXITCODE -ne 0) { throw 'vpk install failed' }
-          vpk pack --packId SteamConsoleLauncher --packVersion $env:APP_VERSION --packDir publish --mainExe _launcher.exe --outputDir Releases
+          vpk pack --packId SteamConsoleLauncher --packTitle "PC Game Launcher" --icon src/launcher.ico --packVersion $env:APP_VERSION --packDir publish --mainExe _launcher.exe --outputDir Releases
           if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed' }
           if (!(Get-ChildItem Releases -Filter '*Setup.exe')) { throw 'Installer missing' }
           if (!(Get-ChildItem Releases -Filter 'releases.*.json')) { throw 'Update feed missing' }
           if (!(Get-ChildItem Releases -Filter '*full.nupkg')) { throw 'Update package missing' }
       - uses: actions/upload-artifact@v4
         with:
-          name: SteamConsoleLauncher-Setup-${{ env.APP_VERSION }}
+          name: PCGameLauncher-Setup-${{ env.APP_VERSION }}
           path: Releases/
           retention-days: 14
           if-no-files-found: error
@@ -84,7 +86,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: SteamConsoleLauncher-Setup-0.2.${{ github.run_number }}
+          name: PCGameLauncher-Setup-0.2.${{ github.run_number }}
           path: Releases
       - name: Publish release in this repository
         shell: pwsh
