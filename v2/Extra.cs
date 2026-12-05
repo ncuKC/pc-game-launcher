@@ -9,6 +9,7 @@ namespace ConsoleLauncher;
 public sealed record LocalInfo(string Size,string State,string Tone,int Percent=-1,bool Update=false);
 public sealed record ReviewInfo(string Text,string Detail,string Tone,DateTime When);
 public sealed record NewsInfo(string Title,long Date,DateTime When);
+public sealed record NewsPick(string Gid,string Title,long Date);
 public static class Extra{
  static readonly HttpClient Web=new(){Timeout=TimeSpan.FromSeconds(12)};
  static readonly SemaphoreSlim ShotGate=new(3);
@@ -103,23 +104,6 @@ public static class Extra{
   }catch{return null;}
   finally{ShotGate.Release();}
  }
- static string Wrap(string text,int width,int maxLines){
-  var lines=new List<string>();
-  var current=new StringBuilder();
-  bool cut=false;
-  foreach(var word in text.Split(' ',StringSplitOptions.RemoveEmptyEntries)){
-   if(current.Length>0&&current.Length+1+word.Length>width){
-    lines.Add(current.ToString());
-    current.Clear();
-    if(lines.Count>=maxLines){cut=true;break;}
-   }
-   if(current.Length>0)current.Append(' ');
-   current.Append(word);
-  }
-  if(!cut&&current.Length>0)lines.Add(current.ToString());
-  if(cut&&lines.Count>0)lines[^1]=lines[^1].TrimEnd()+"…";
-  return string.Join("\n",lines);
- }
  static string Plain(string raw){
   var text=Regex.Replace(raw,@"\{[A-Z_]+\}\S*"," ");
   text=Regex.Replace(text,@"https?://\S+"," ");
@@ -128,8 +112,53 @@ public static class Extra{
   text=System.Net.WebUtility.HtmlDecode(text);
   return Regex.Replace(text,@"\s+"," ").Trim();
  }
+ static string Str(JsonElement item,string name){
+  if(!item.TryGetProperty(name,out var value))return "";
+  if(value.ValueKind==JsonValueKind.String)return value.GetString()??"";
+  if(value.ValueKind==JsonValueKind.Number)return value.GetRawText();
+  return "";
+ }
+ static string Cut(string text,int length)=>text.Length<=length?text:text.Substring(0,length).TrimEnd()+"…";
+ static async Task<NewsPick?> LocalizedNews(string id){
+  try{
+   using var request=new HttpRequestMessage(HttpMethod.Get,"https://store.steampowered.com/events/ajaxgetadjacentpartnerevents/?appid="+id+"&count_before=0&count_after=10&l=russian");
+   request.Headers.TryAddWithoutValidation("Accept-Language","ru-RU,ru;q=0.9,en;q=0.5");
+   request.Headers.TryAddWithoutValidation("Cookie","Steam_Language=russian");
+   using var response=await Web.SendAsync(request);
+   if(!response.IsSuccessStatusCode)return null;
+   using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+   if(!doc.RootElement.TryGetProperty("events",out var events)||events.ValueKind!=JsonValueKind.Array)return null;
+   long limit=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+86400;
+   NewsPick? best=null;
+   foreach(var item in events.EnumerateArray()){
+    string title="";
+    if(item.TryGetProperty("localized_title",out var localized)&&localized.ValueKind==JsonValueKind.Array&&localized.GetArrayLength()>8&&localized[8].ValueKind==JsonValueKind.String)title=localized[8].GetString()??"";
+    long date=0;
+    if(item.TryGetProperty("announcement_body",out var body)&&body.ValueKind==JsonValueKind.Object){
+     if(title.Length==0)title=Str(body,"headline");
+     long.TryParse(Str(body,"posttime"),out date);
+    }
+    if(title.Length==0)title=Str(item,"event_name");
+    if(date==0)long.TryParse(Str(item,"rtime32_start_time"),out date);
+    title=Plain(title);
+    if(title.Length==0||date>limit)continue;
+    if(best==null||date>best.Date)best=new NewsPick(Str(item,"gid"),title,date);
+   }
+   return best;
+  }catch{return null;}
+ }
+ static async Task<NewsPick?> FallbackNews(string id){
+  var json=await Web.GetStringAsync("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid="+id+"&count=1&maxlength=300&feeds=steam_community_announcements");
+  using var doc=JsonDocument.Parse(json);
+  if(!doc.RootElement.TryGetProperty("appnews",out var news)||!news.TryGetProperty("newsitems",out var items)||items.ValueKind!=JsonValueKind.Array||items.GetArrayLength()==0)return null;
+  var item=items[0];
+  var title=Plain(Str(item,"title"));
+  if(title.Length==0)return null;
+  long.TryParse(Str(item,"date"),out var date);
+  return new NewsPick(Str(item,"gid"),title,date);
+ }
  public static async Task<NewsInfo?> News(string id){
-  var file=Path.Combine(Library.Root,"news2",id+".json");
+  var file=Path.Combine(Library.Root,"news3",id+".json");
   try{
    if(File.Exists(file)){
     var saved=JsonSerializer.Deserialize<NewsInfo>(await File.ReadAllTextAsync(file));
@@ -137,17 +166,8 @@ public static class Extra{
    }
   }catch{}
   try{
-   var json=await Web.GetStringAsync("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid="+id+"&count=1&maxlength=700&feeds=steam_community_announcements");
-   using var doc=JsonDocument.Parse(json);
-   var info=new NewsInfo("",0,DateTime.Now);
-   if(doc.RootElement.TryGetProperty("appnews",out var news)&&news.TryGetProperty("newsitems",out var items)&&items.ValueKind==JsonValueKind.Array&&items.GetArrayLength()>0){
-    var item=items[0];
-    string title=Plain(item.TryGetProperty("title",out var titleValue)?titleValue.GetString()??"":"");
-    string body=Plain(item.TryGetProperty("contents",out var bodyValue)?bodyValue.GetString()??"":"");
-    string full=Wrap(title,70,3);
-    if(body.Length>0&&!string.Equals(body,title,StringComparison.OrdinalIgnoreCase))full+="\n"+Wrap(body,70,3);
-    info=new NewsInfo(full,Long(item,"date"),DateTime.Now);
-   }
+   var pick=await LocalizedNews(id)??await FallbackNews(id);
+   var info=pick==null?new NewsInfo("",0,DateTime.Now):new NewsInfo(NewsStyle.Pack(id,pick.Date,pick.Gid,Cut(pick.Title,140)),pick.Date,DateTime.Now);
    try{
     Directory.CreateDirectory(Path.GetDirectoryName(file)!);
     await File.WriteAllTextAsync(file,JsonSerializer.Serialize(info));

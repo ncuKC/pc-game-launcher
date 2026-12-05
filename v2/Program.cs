@@ -90,6 +90,7 @@ public static class Program{
   window.Closed+=(_,_)=>{Recorder.Shutdown();MarkClean();};
   window.Loaded+=(_,_)=>{
    try{if(window.Content is Grid shell)shell.Children.Add(new ClipEditor());}catch{}
+   try{NewsStyle.Attach(window);}catch{}
    try{Recorder.Init();}catch{}
    if(!Crashed)return;
    try{new RestartNotice().Show();}catch{}
