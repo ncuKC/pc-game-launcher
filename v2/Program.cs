@@ -76,18 +76,21 @@ public static class Program{
   StartWatcher();
   AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{
    LogCrash(e.ExceptionObject);
+   Recorder.Shutdown();
    Environment.Exit(1);
   };
   var app=new Application();
   app.DispatcherUnhandledException+=(_,e)=>{
    LogCrash(e.Exception);
    e.Handled=true;
+   Recorder.Shutdown();
    Environment.Exit(1);
   };
   var window=new MainWindow();
-  window.Closed+=(_,_)=>MarkClean();
+  window.Closed+=(_,_)=>{Recorder.Shutdown();MarkClean();};
   window.Loaded+=(_,_)=>{
    try{if(window.Content is Grid shell)shell.Children.Add(new ClipEditor());}catch{}
+   try{Recorder.Init();}catch{}
    if(!Crashed)return;
    try{new RestartNotice().Show();}catch{}
   };

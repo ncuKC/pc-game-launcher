@@ -39,6 +39,7 @@ public sealed class SideMenu:Border{
  readonly DispatcherTimer updateTimer=new(){Interval=TimeSpan.FromMilliseconds(250)};
  Entry autostart=new();
  Entry account=new();
+ Entry record=new();
  Entry? restart,shutdown,armed;
  DateTime armedAt;
  int index,closing;
@@ -86,6 +87,7 @@ public sealed class SideMenu:Border{
    ClipEditor.Request();
    return Task.CompletedTask;
   });
+  record=Add("","\ue7c8",ToggleRecord);
   account=Add("","\ue77b",()=>{
    close();
    if(Accounts.SteamStatus().Linked)Accounts.RequestSteamSignOut();
@@ -110,6 +112,7 @@ public sealed class SideMenu:Border{
   Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;});
   RefreshAutostart();
   RefreshAccount();
+  RefreshRecord();
  }
  Entry Add(string text,string icon,Func<Task> run,bool danger=false){
   var entry=new Entry{Run=run,Danger=danger};
@@ -161,6 +164,7 @@ public sealed class SideMenu:Border{
   ResetPower();
   RefreshAutostart();
   RefreshAccount();
+  RefreshRecord();
   RefreshUpdate();
   updateTimer.Start();
   Highlight(true);
@@ -238,6 +242,29 @@ public sealed class SideMenu:Border{
  void RefreshAccount(){
   var (linked,_,count)=Accounts.SteamStatus();
   account.Label.Text=linked?"Выйти из Steam (игр в аккаунте: "+count+")":"Войти в Steam и синхронизировать";
+ }
+ void RefreshRecord(){
+  record.Label.Text="Фоновая запись: "+(Recorder.Minutes==0?"выключена":"последние "+Recorder.Minutes+" мин");
+ }
+ async Task ToggleRecord(){
+  if(busy)return;
+  busy=true;
+  try{
+   int next=Recorder.NextMinutes();
+   if(next>0&&!Recorder.Ready){
+    status.Text="Подготовка записи…";
+    bool ok=await Recorder.Prepare(text=>status.Text=text);
+    if(!ok){
+     Recorder.Minutes=0;
+     RefreshRecord();
+     status.Text=Recorder.Problem.Length>0?Recorder.Problem:status.Text;
+     return;
+    }
+   }
+   Recorder.Minutes=next;
+   RefreshRecord();
+   status.Text=next==0?"Фоновая запись выключена.":"Запись включается при запуске Steam-игры (кодек: "+Recorder.PipelineName+"). Клипы — «Записи игр». Звука в записи пока нет. Отключите запись Steam, чтобы не нагружать видеокарту дважды.";
+  }finally{busy=false;}
  }
  Task ToggleAutostart(){
   bool ok=SetAutostart(!AutostartOn());

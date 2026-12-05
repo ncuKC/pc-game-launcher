@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
+namespace ConsoleLauncher;
+public static class Recorder{
+ sealed class Settings{public int Minutes{get;set;}public string Pipeline{get;set;}="";}
+ sealed record Pipe(string Name,string Pre,string Filter,string Encoder);
+ const int Segment=4,Fps=30;
+ static readonly string SettingsFile=Path.Combine(Library.Root,"recorder.json");
+ static readonly string Sessions=Path.Combine(Library.Root,"recordings");
+ static Settings settings=Load();
+ static Process? process;
+ static string app="";
+ static DispatcherTimer? timer;
+ static DateTime failedAt=DateTime.MinValue;
+ static int restarts;
+ public static string Problem="";
+ public static int Minutes{get=>settings.Minutes;set{settings.Minutes=value;Save();}}
+ public static string PipelineName=>settings.Pipeline;
+ public static bool Ready=>Clips.HasFfmpeg&&settings.Pipeline.Length>0;
+ public static int NextMinutes()=>Minutes switch{0=>10,10=>20,20=>30,30=>60,_=>0};
+ static Settings Load(){
+  try{if(File.Exists(SettingsFile))return JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsFile))??new Settings();}catch{}
+  return new Settings();
+ }
+ static void Save(){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   File.WriteAllText(SettingsFile,JsonSerializer.Serialize(settings));
+  }catch{}
+ }
+ static List<Pipe> All(){
+  string dda="ddagrab=0:framerate="+Fps+":draw_mouse=0";
+  string hw="-filter_complex \""+dda+"\"";
+  string sw="-filter_complex \""+dda+",hwdownload,format=bgra,format=nv12\"";
+  string gdi="-f gdigrab -framerate "+Fps+" -draw_mouse 0 -i desktop -vf format=nv12";
+  string nv="-c:v h264_nvenc -preset p4 -rc cbr -b:v 12M";
+  string amf="-c:v h264_amf -quality speed -rc cbr -b:v 12M";
+  string qsv="-c:v h264_qsv -preset veryfast -b:v 12M";
+  string mf="-c:v h264_mf -rate_control cbr -b:v 12M -hw_encoding 1";
+  const string dx="-init_hw_device d3d11va";
+  return new List<Pipe>{
+   new("nvenc-gpu",dx,hw,nv),
+   new("amf-gpu",dx,hw,amf),
+   new("nvenc",dx,sw,nv),
+   new("amf",dx,sw,amf),
+   new("qsv",dx,sw,qsv),
+   new("mf",dx,sw,mf),
+   new("gdi-nvenc","",gdi,nv),
+   new("gdi-amf","",gdi,amf),
+   new("gdi-qsv","",gdi,qsv),
+   new("gdi-mf","",gdi,mf)
+  };
+ }
+ static string Args(Pipe pipe){
+  int gop=Fps*Segment;
+  return "-hide_banner -loglevel error -y "+pipe.Pre+" "+pipe.Filter+" "+pipe.Encoder+" -g "+gop+" -keyint_min "+gop+" -an";
+ }
+ static async Task<bool> Test(Pipe pipe){
+  var file=Path.Combine(Path.GetTempPath(),"sc_rec_test.mp4");
+  try{File.Delete(file);}catch{}
+  try{
+   var info=new ProcessStartInfo(Clips.Ffmpeg,Args(pipe)+" -t 2 \""+file+"\""){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
+   using var test=Process.Start(info);
+   if(test==null)return false;
+   _=test.StandardOutput.ReadToEndAsync();
+   _=test.StandardError.ReadToEndAsync();
+   var finished=await Task.Run(()=>test.WaitForExit(20000));
+   if(!finished){try{test.Kill(true);}catch{}return false;}
+   return test.ExitCode==0&&File.Exists(file)&&new FileInfo(file).Length>2000;
+  }catch{return false;}
+  finally{try{File.Delete(file);}catch{}}
+ }
+ public static async Task<bool> Prepare(Action<string> report){
+  if(!await Clips.EnsureFfmpeg(report)){Problem="Не удалось получить ffmpeg.";return false;}
+  if(settings.Pipeline.Length>0){
+   var current=All().FirstOrDefault(item=>item.Name==settings.Pipeline);
+   if(current!=null&&await Test(current))return true;
+  }
+  foreach(var pipe in All()){
+   report("Подбираю видеокодек: "+pipe.Name+"…");
+   if(await Test(pipe)){
+    settings.Pipeline=pipe.Name;
+    Save();
+    report("");
+    return true;
+   }
+  }
+  Problem="Не нашлось рабочего видеокодека (NVENC, AMF, QSV, Media Foundation). Запись на этом ПК недоступна.";
+  return false;
+ }
+ public static void Init(){
+  KillStale();
+  timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
+  timer.Tick+=(_,_)=>Tick();
+  timer.Start();
+ }
+ static void KillStale(){
+  try{
+   foreach(var item in Process.GetProcessesByName("ffmpeg")){
+    try{
+     var path=item.MainModule?.FileName;
+     if(path!=null&&string.Equals(path,Clips.Ffmpeg,StringComparison.OrdinalIgnoreCase)&&item.Id!=process?.Id)item.Kill(true);
+    }catch{}
+   }
+  }catch{}
+ }
+ static void Tick(){
+  try{
+   var raw=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0);
+   string running=raw is int value&&value!=0?value.ToString():"";
+   if(process!=null&&process.HasExited){
+    process=null;
+    failedAt=DateTime.Now;
+    if(running.Length>0)restarts++;
+   }
+   if(Minutes==0||running.Length==0||running!=app){
+    if(process!=null)StopNow();
+   }
+   if(running.Length==0)restarts=0;
+   if(Minutes>0&&running.Length>0&&process==null&&Ready&&restarts<=3&&(DateTime.Now-failedAt).TotalSeconds>20)StartRecording(running);
+  }catch{}
+ }
+ static void StartRecording(string appId){
+  var pipe=All().FirstOrDefault(item=>item.Name==settings.Pipeline);
+  if(pipe==null)return;
+  try{
+   Directory.CreateDirectory(Sessions);
+   foreach(var old in Directory.GetDirectories(Sessions).OrderByDescending(Directory.GetCreationTime).Skip(2)){
+    try{Directory.Delete(old,true);}catch{}
+   }
+   var dir=Path.Combine(Sessions,"bg_"+appId+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss"));
+   Directory.CreateDirectory(dir);
+   int window=Math.Max(10,Minutes*60/Segment);
+   var args=Args(pipe)+" -f dash -seg_duration "+Segment+" -use_template 1 -use_timeline 0 -window_size "+window+" -extra_window_size 3 session.mpd";
+   var info=new ProcessStartInfo(Clips.Ffmpeg,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=dir};
+   var started=Process.Start(info);
+   if(started==null)return;
+   try{started.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
+   _=started.StandardOutput.ReadToEndAsync();
+   _=started.StandardError.ReadToEndAsync();
+   process=started;
+   app=appId;
+  }catch{failedAt=DateTime.Now;}
+ }
+ static void StopNow(){
+  var target=process;
+  process=null;
+  app="";
+  if(target==null)return;
+  Task.Run(()=>{
+   try{
+    if(!target.HasExited){
+     try{target.StandardInput.WriteLine("q");target.StandardInput.Flush();}catch{}
+     if(!target.WaitForExit(6000))target.Kill(true);
+    }
+   }catch{}
+   finally{try{target.Dispose();}catch{}}
+  });
+ }
+ public static void Shutdown(){
+  try{
+   var target=process;
+   process=null;
+   if(target!=null&&!target.HasExited){
+    try{target.StandardInput.WriteLine("q");target.StandardInput.Flush();}catch{}
+    if(!target.WaitForExit(4000))target.Kill(true);
+   }
+  }catch{}
+ }
+}
