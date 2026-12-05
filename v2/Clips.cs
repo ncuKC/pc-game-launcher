@@ -79,6 +79,7 @@ public static class Clips{
    }
   }catch{}
   Add(Path.Combine(steam,"gamerecordings"));
+  Add(Path.Combine(Library.Root,"recordings"));
   foreach(var path in ConfigHints(steam))Add(path);
   foreach(var path in SavedRoots())Add(path);
   return roots;
