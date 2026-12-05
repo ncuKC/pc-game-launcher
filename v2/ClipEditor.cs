@@ -22,6 +22,9 @@ public sealed class ClipEditor:Grid{
  readonly StackPanel listPanel=new(){Margin=new Thickness(80,210,0,0),Width=1700,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly Border frameBox=new(){Width=1200,Height=675,Background=Brushes.Black,CornerRadius=new CornerRadius(10),Margin=new Thickness(360,170,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,ClipToBounds=true,Visibility=Visibility.Collapsed};
  readonly Image frame=new(){Stretch=Stretch.Uniform};
+ readonly Border sharePanel=new(){Width=1200,Height=675,Background=Ui.B("#F20B0F15"),CornerRadius=new CornerRadius(10),Margin=new Thickness(360,170,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,Visibility=Visibility.Collapsed};
+ readonly Image qrImage=new(){Width=420,Height=420,Stretch=Stretch.Uniform};
+ readonly TextBlock shareUrl=new(){FontSize=28,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,18,0,0)};
  readonly Canvas track=new(){Width=TrackWidth,Height=40,Margin=new Thickness(210,880,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,Visibility=Visibility.Collapsed};
  readonly Border range=new(){Height=10,Background=Ui.B("#66C0F4"),CornerRadius=new CornerRadius(5)};
  readonly Border head=new(){Width=4,Height=34,Background=Brushes.White,CornerRadius=new CornerRadius(2)};
@@ -29,6 +32,8 @@ public sealed class ClipEditor:Grid{
  readonly Border markB=new(){Width=6,Height=30,Background=Ui.B("#FF7A7A"),CornerRadius=new CornerRadius(3),Visibility=Visibility.Collapsed};
  List<Recording> items=new();
  Recording? current;
+ ClipShare? share;
+ string? lastFile;
  int mode,selected,frameSwitch;
  double position,pointA,pointB=-1,hold;
  bool busy,frameBusy;
@@ -44,6 +49,14 @@ public sealed class ClipEditor:Grid{
   canvas.Children.Add(listPanel);
   frameBox.Child=frame;
   canvas.Children.Add(frameBox);
+  RenderOptions.SetBitmapScalingMode(qrImage,BitmapScalingMode.NearestNeighbor);
+  var shareStack=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+  shareStack.Children.Add(new Border{Background=Brushes.White,Padding=new Thickness(20),CornerRadius=new CornerRadius(12),HorizontalAlignment=HorizontalAlignment.Center,Child=qrImage});
+  shareStack.Children.Add(shareUrl);
+  shareStack.Children.Add(new TextBlock{Text="Наведите камеру телефона на QR-код. Телефон и ПК должны быть в одной Wi‑Fi сети. Откроется страница с кнопкой «Скачать».",FontSize=22,Foreground=Ui.B("#C9D6E2"),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,MaxWidth=900,Margin=new Thickness(0,14,0,0)});
+  shareStack.Children.Add(new TextBlock{Text="При первом запуске Windows может спросить доступ в сеть — разрешите для частных сетей.",FontSize=18,Foreground=Ui.B("#9FB3C8"),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,MaxWidth=900,Margin=new Thickness(0,10,0,0)});
+  sharePanel.Child=shareStack;
+  canvas.Children.Add(sharePanel);
   track.Children.Add(new Border{Width=TrackWidth,Height=10,Background=Ui.B("#33FFFFFF"),CornerRadius=new CornerRadius(5)});
   Canvas.SetTop(range,0);
   track.Children.Add(range);
@@ -79,34 +92,59 @@ public sealed class ClipEditor:Grid{
   Show();
   last=DateTime.Now;
   timer.Start();
-  try{items=await Task.Run(Clips.Scan);}catch{items=new List<Recording>();}
+  await Reload(false);
+ }
+ async Task Reload(bool deep){
+  try{
+   if(deep){
+    message.Text="Ищу записи на всех дисках (до 20 секунд)…";
+    await Task.Run(Clips.Discover);
+   }
+   items=await Task.Run(Clips.Scan);
+   if(items.Count==0&&!deep){
+    message.Text="В стандартных папках нет. Ищу на всех дисках…";
+    await Task.Run(Clips.Discover);
+    items=await Task.Run(Clips.Scan);
+   }
+  }catch{items=new List<Recording>();}
+  selected=0;
   message.Text=items.Count==0?"Записей не найдено. Включите запись игры в Steam → Настройки → Запись игры.":"";
-  Show();
+  if(mode==1)Show();
  }
  void CloseAll(){
   mode=0;
   timer.Stop();
   current=null;
   frame.Source=null;
+  StopShare();
   Visibility=Visibility.Collapsed;
   _=Task.Delay(400).ContinueWith(_=>Dispatcher.BeginInvoke(new Action(()=>{if(mode==0)Gamepad.Blocked=false;})));
  }
+ void StopShare(){
+  try{share?.Dispose();}catch{}
+  share=null;
+ }
  void Show(){
-  bool edit=mode==2;
+  bool edit=mode>=2;
   listPanel.Visibility=edit?Visibility.Collapsed:Visibility.Visible;
   frameBox.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
+  sharePanel.Visibility=mode==3?Visibility.Visible:Visibility.Collapsed;
   track.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
   info.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
-  hint.Text=edit?"◄► двигать   ·   LB/RB ±10 с   ·   LT/RT ±60 с   ·   "+Controller.Label("X")+" точка А   ·   "+Controller.Label("Y")+" точка Б   ·   "+Controller.Label("A")+" сохранить   ·   "+Controller.Label("B")+" назад":"▲▼ выбрать   ·   "+Controller.Label("A")+" открыть   ·   "+Controller.Label("B")+" закрыть";
+  hint.Text=mode switch{
+   2=>"◄► двигать   ·   LB/RB ±10 с   ·   LT/RT ±60 с   ·   "+Controller.Label("X")+" точка А   ·   "+Controller.Label("Y")+" точка Б   ·   "+Controller.Label("A")+" сохранить   ·   "+Controller.Label("B")+" назад",
+   3=>Controller.Label("B")+" закрыть окно передачи",
+   4=>Controller.Label("A")+" поделиться (QR для телефона)   ·   "+Controller.Label("X")+" копировать файл в буфер   ·   "+Controller.Label("Y")+" править дальше   ·   "+Controller.Label("B")+" к списку",
+   _=>"▲▼ выбрать   ·   "+Controller.Label("A")+" открыть   ·   "+Controller.Label("Y")+" искать на всех дисках   ·   "+Controller.Label("B")+" закрыть"
+  };
   if(edit)return;
   listPanel.Children.Clear();
   int first=Math.Max(0,Math.Min(selected-4,items.Count-9));
   for(int index=first;index<Math.Min(items.Count,first+9);index++){
    var item=items[index];
    bool on=index==selected;
-   var text=new TextBlock{Text=item.Name+"   ·   "+item.Start.ToString("d MMM HH:mm")+"   ·   "+Fmt(item.Length)+"   ·   "+(item.Clip?"клип":"фоновая запись"),FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=on?Ui.B("#0E141B"):Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis};
+   var text=new TextBlock{Text=item.Name+"   ·   "+item.Start.ToString("d MMM HH:mm")+"   ·   "+Fmt(item.Length)+"   ·   "+(item.Clip?"клип":"фоновая запись"),FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=on?Ui.B("#0E141B"):Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};
    listPanel.Children.Add(new Border{Height=64,Margin=new Thickness(0,0,0,8),Padding=new Thickness(24,0,24,0),CornerRadius=new CornerRadius(12),Background=on?Ui.B("#66C0F4"):Ui.B("#26FFFFFF"),Child=text});
-   text.VerticalAlignment=VerticalAlignment.Center;
   }
  }
  void Update(){
@@ -132,6 +170,7 @@ public sealed class ClipEditor:Grid{
    }
    message.Text="";
    current=item;
+   lastFile=null;
    mode=2;
    position=0;
    pointA=0;
@@ -176,6 +215,41 @@ public sealed class ClipEditor:Grid{
   var result=await Clips.Export(item,start,end);
   message.Text=result.Message;
   busy=false;
+  if(result.Ok&&result.File!=null){
+   lastFile=result.File;
+   mode=4;
+   Show();
+  }
+ }
+ void StartShare(){
+  if(lastFile==null||!File.Exists(lastFile))return;
+  try{
+   StopShare();
+   share=new ClipShare(lastFile);
+   var image=new BitmapImage();
+   using(var stream=new MemoryStream(share.Qr)){
+    image.BeginInit();
+    image.CacheOption=BitmapCacheOption.OnLoad;
+    image.StreamSource=stream;
+    image.EndInit();
+   }
+   image.Freeze();
+   qrImage.Source=image;
+   shareUrl.Text=share.Url;
+   mode=3;
+   Show();
+  }catch(Exception ex){
+   message.Text="Не удалось запустить передачу: "+ex.Message;
+  }
+ }
+ void CopyFile(){
+  if(lastFile==null||!File.Exists(lastFile))return;
+  try{
+   var list=new System.Collections.Specialized.StringCollection();
+   list.Add(lastFile);
+   Clipboard.SetFileDropList(list);
+   message.Text="Файл скопирован в буфер обмена: вставьте его в чат (Ctrl+V)";
+  }catch(Exception ex){message.Text="Не удалось скопировать: "+ex.Message;}
  }
  void Poll(){
   var now=DateTime.Now;
@@ -211,7 +285,29 @@ public sealed class ClipEditor:Grid{
     Show();
    }
    if((pressed&BtnA)!=0&&items.Count>0)OpenRecording(items[selected]);
+   if((pressed&BtnY)!=0)_=Reload(true);
    if((pressed&BtnB)!=0)CloseAll();
+   return;
+  }
+  if(mode==3){
+   if((pressed&BtnB)!=0){
+    StopShare();
+    mode=4;
+    Show();
+   }
+   return;
+  }
+  if(mode==4){
+   if((pressed&BtnA)!=0)StartShare();
+   if((pressed&BtnX)!=0)CopyFile();
+   if((pressed&BtnY)!=0){mode=2;message.Text="";Show();}
+   if((pressed&BtnB)!=0){
+    mode=1;
+    current=null;
+    frame.Source=null;
+    message.Text="";
+    Show();
+   }
    return;
   }
   if(current==null)return;

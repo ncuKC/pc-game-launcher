@@ -11,12 +11,14 @@ public sealed record Recording(string Dir,string AppId,string Name,DateTime Star
 public static class Clips{
  const string FfmpegUrl="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip";
  static readonly Regex Folder=new(@"^(?:bg|fg)_(\d+)_(\d{8})_(\d{6})$");
+ static readonly Regex AnyFolder=new(@"^(?:bg|fg|clip)_\d+_\d{8}_\d{6}$");
  static readonly Regex Number=new(@"-(\d+)\.m4s$");
  static readonly Regex StreamId=new(@"^chunk-stream(\d+)-\d+\.m4s$");
  static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
  public static string Tools=>Path.Combine(Library.Root,"ffmpeg");
  public static string Ffmpeg=>Path.Combine(Tools,"ffmpeg.exe");
  public static bool HasFfmpeg=>File.Exists(Ffmpeg);
+ static string SavedFile=>Path.Combine(Library.Root,"recording_roots.txt");
  static string SteamPath()=>Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Steam");
  static string Fmt(double value)=>value.ToString("0.###",Inv);
  static int Num(string file){
@@ -37,19 +39,94 @@ public static class Clips{
   }catch{}
   return 3;
  }
+ static IEnumerable<string> SavedRoots(){
+  try{if(File.Exists(SavedFile))return File.ReadAllLines(SavedFile).Where(line=>line.Trim().Length>0).ToList();}catch{}
+  return new List<string>();
+ }
+ static IEnumerable<string> ConfigHints(string steam){
+  var found=new List<string>();
+  var files=new List<string>{Path.Combine(steam,"config","config.vdf")};
+  try{
+   var users=Path.Combine(steam,"userdata");
+   if(Directory.Exists(users)){
+    foreach(var user in Directory.GetDirectories(users))files.Add(Path.Combine(user,"config","localconfig.vdf"));
+   }
+  }catch{}
+  foreach(var file in files){
+   try{
+    if(!File.Exists(file))continue;
+    foreach(var line in File.ReadLines(file)){
+     var low=line.ToLowerInvariant();
+     if(!low.Contains("record")&&!low.Contains("clip"))continue;
+     foreach(Match match in Regex.Matches(line,"\"([A-Za-z]:\\\\[^\"]+)\""))found.Add(match.Groups[1].Value.Replace("\\\\","\\"));
+    }
+   }catch{}
+  }
+  return found;
+ }
+ public static List<string> Roots(){
+  var roots=new List<string>();
+  void Add(string? path){
+   try{
+    if(!string.IsNullOrWhiteSpace(path)&&Directory.Exists(path)&&!roots.Contains(path,StringComparer.OrdinalIgnoreCase))roots.Add(path);
+   }catch{}
+  }
+  var steam=SteamPath();
+  try{
+   var users=Path.Combine(steam,"userdata");
+   if(Directory.Exists(users)){
+    foreach(var user in Directory.GetDirectories(users))Add(Path.Combine(user,"gamerecordings"));
+   }
+  }catch{}
+  Add(Path.Combine(steam,"gamerecordings"));
+  foreach(var path in ConfigHints(steam))Add(path);
+  foreach(var path in SavedRoots())Add(path);
+  return roots;
+ }
+ public static List<string> Discover(){
+  var found=new List<string>();
+  var until=DateTime.Now.AddSeconds(20);
+  var skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Windows","$Recycle.Bin","System Volume Information","ProgramData","AppData","Program Files","Program Files (x86)","node_modules",".git"};
+  void Walk(string dir,int depth){
+   if(DateTime.Now>until||depth>5)return;
+   string[] subs;
+   try{subs=Directory.GetDirectories(dir);}catch{return;}
+   foreach(var sub in subs){
+    if(DateTime.Now>until)return;
+    var name=Path.GetFileName(sub);
+    if(skip.Contains(name))continue;
+    if(name.Equals("gamerecordings",StringComparison.OrdinalIgnoreCase)){found.Add(sub);continue;}
+    if(AnyFolder.IsMatch(name)){
+     var parent=Path.GetDirectoryName(sub);
+     if(parent!=null&&!found.Contains(parent,StringComparer.OrdinalIgnoreCase))found.Add(parent);
+     continue;
+    }
+    Walk(sub,depth+1);
+   }
+  }
+  try{
+   foreach(var drive in DriveInfo.GetDrives()){
+    if(drive.DriveType!=DriveType.Fixed&&drive.DriveType!=DriveType.Removable)continue;
+    if(!drive.IsReady)continue;
+    Walk(drive.RootDirectory.FullName,0);
+   }
+  }catch{}
+  try{
+   var merged=SavedRoots().Concat(found).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+   Directory.CreateDirectory(Library.Root);
+   File.WriteAllLines(SavedFile,merged);
+  }catch{}
+  return found;
+ }
  public static List<Recording> Scan(){
   var result=new List<Recording>();
-  try{
-   var users=Path.Combine(SteamPath(),"userdata");
-   if(!Directory.Exists(users))return result;
-   foreach(var user in Directory.GetDirectories(users)){
-    var root=Path.Combine(user,"gamerecordings");
-    if(!Directory.Exists(root))continue;
-    IEnumerable<string> found;
-    try{found=Directory.EnumerateFiles(root,"session.mpd",SearchOption.AllDirectories).ToList();}catch{continue;}
-    foreach(var mpd in found){
+  var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+  foreach(var root in Roots()){
+   try{
+    foreach(var mpd in Directory.EnumerateFiles(root,"session.mpd",SearchOption.AllDirectories)){
      try{
       var dir=Path.GetDirectoryName(mpd)!;
+      if(!seen.Add(dir))continue;
       var match=Folder.Match(Path.GetFileName(dir));
       if(!match.Success)continue;
       int count=Directory.GetFiles(dir,"chunk-stream0-*.m4s").Length;
@@ -61,8 +138,8 @@ public static class Clips{
       result.Add(new Recording(dir,appId,name,start,clip,ChunkSeconds(mpd),count));
      }catch{}
     }
-   }
-  }catch{}
+   }catch{}
+  }
   return result.OrderByDescending(item=>item.Start).ToList();
  }
  public static async Task<bool> EnsureFfmpeg(Action<string> report){
@@ -155,9 +232,9 @@ public static class Clips{
   }catch{return null;}
   finally{try{File.Delete(temp);}catch{}}
  }
- public static async Task<(bool Ok,string Message)> Export(Recording recording,double start,double end){
-  if(!HasFfmpeg)return (false,"ffmpeg не установлен");
-  if(end-start<0.5)return (false,"Клип слишком короткий");
+ public static async Task<(bool Ok,string Message,string? File)> Export(Recording recording,double start,double end){
+  if(!HasFfmpeg)return (false,"ffmpeg не установлен",null);
+  if(end-start<0.5)return (false,"Клип слишком короткий",null);
   int from=Math.Clamp((int)(start/recording.Chunk),0,recording.Count-1);
   int to=Math.Clamp((int)(end/recording.Chunk),from,recording.Count-1);
   var temp=Path.Combine(Path.GetTempPath(),"sc_clip_"+Guid.NewGuid().ToString("N"));
@@ -169,7 +246,7 @@ public static class Clips{
     await Join(recording.Dir,stream,from,to,file);
     inputs.Add(file);
    }
-   if(inputs.Count==0)return (false,"В записи нет данных");
+   if(inputs.Count==0)return (false,"В записи нет данных",null);
    var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Steam Clips");
    Directory.CreateDirectory(folder);
    var safe=new string(recording.Name.Select(ch=>Path.GetInvalidFileNameChars().Contains(ch)?'_':ch).ToArray());
@@ -181,9 +258,9 @@ public static class Clips{
    for(int index=0;index<inputs.Count;index++)args.Append(" -map ").Append(index);
    args.Append(" -c copy -movflags +faststart \"").Append(output).Append('"');
    bool ok=await Run(args.ToString());
-   if(!ok||!File.Exists(output))return (false,"Не удалось собрать видео (ffmpeg вернул ошибку)");
-   return (true,"Сохранено: "+output);
-  }catch(Exception ex){return (false,"Ошибка: "+ex.Message);}
+   if(!ok||!File.Exists(output))return (false,"Не удалось собрать видео (ffmpeg вернул ошибку)",null);
+   return (true,"Сохранено: "+output,output);
+  }catch(Exception ex){return (false,"Ошибка: "+ex.Message,null);}
   finally{try{Directory.Delete(temp,true);}catch{}}
  }
 }
