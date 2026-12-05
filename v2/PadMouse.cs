@@ -65,6 +65,7 @@ public static class PadMouse{
   timer.Tick-=Tick;
   timer.Tick+=Tick;
   timer.Start();
+  CloudSync.Log("PadMouse: старт ("+seconds+" с)");
  }
  public static void Stop(){
   if(held){
@@ -78,19 +79,24 @@ public static class PadMouse{
   stay=null;
   timer?.Stop();
  }
+ static void StopWhy(string reason){
+  CloudSync.Log("PadMouse: стоп, причина: "+reason);
+  Stop();
+ }
  static void Tick(object? sender,EventArgs e){
   var keep=stay;
   if(keep==null){timer?.Stop();return;}
   bool alive;
   try{alive=keep();}catch{alive=false;}
-  if(!alive||DateTime.Now>until){Stop();return;}
+  if(!alive){StopWhy("окно закрыто или установка готова");return;}
+  if(DateTime.Now>until){StopWhy("истёк таймер");return;}
   XState state=default;
   bool got=false;
   try{
    for(uint i=0;i<4&&!got;i++){
     if(XInputGetState(i,out var next)==0){state=next;got=true;}
    }
-  }catch{Stop();return;}
+  }catch{StopWhy("ошибка XInput");return;}
   if(!got)return;
   var now=DateTime.Now;
   double dt=Math.Min(.05,(now-last).TotalSeconds);
@@ -127,7 +133,7 @@ public static class PadMouse{
   if((pressed&Down)!=0)Tap(0x28);
   if((pressed&Left)!=0)Tap(0x25);
   if((pressed&Right)!=0)Tap(0x27);
-  if((pressed&BtnY)!=0){previous=buttons;Stop();return;}
+  if((pressed&BtnY)!=0){previous=buttons;StopWhy("нажата Y");return;}
   previous=buttons;
  }
 }

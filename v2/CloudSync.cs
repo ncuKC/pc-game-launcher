@@ -26,6 +26,41 @@ public static class CloudSync{
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,StringBuilder text,int count);
  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from,uint to,bool attach);
  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ public static Action<int>? Extend;
+ sealed class Keeper:IDisposable{
+  readonly CancellationTokenSource source=new();
+  public Keeper(){
+   _=Task.Run(async()=>{
+    while(!source.IsCancellationRequested){
+     try{Extend?.Invoke(25);}catch{}
+     try{await Task.Delay(400,source.Token);}catch{break;}
+    }
+   });
+  }
+  public void Dispose(){
+   try{source.Cancel();}catch{}
+  }
+ }
+ static Keeper Away()=>new Keeper();
+ public static void Log(string text){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   var file=Path.Combine(Library.Root,"install.log");
+   if(File.Exists(file)&&new FileInfo(file).Length>120000)File.Delete(file);
+   File.AppendAllText(file,DateTime.Now.ToString("HH:mm:ss")+"  "+text+"\n");
+  }catch{}
+ }
+ static string Describe(IntPtr window){
+  try{
+   var text=new StringBuilder(256);
+   GetWindowText(window,text,256);
+   GetWindowRect(window,out var rect);
+   GetWindowThreadProcessId(window,out var pid);
+   string name="?";
+   try{using var process=Process.GetProcessById((int)pid);name=process.ProcessName;}catch{}
+   return "\""+text+"\" "+(rect.Right-rect.Left)+"x"+(rect.Bottom-rect.Top)+" ["+name+"]";
+  }catch{return "?";}
+ }
  static bool IsSteamProcess(uint pid){
   try{
    using var process=Process.GetProcessById((int)pid);
@@ -92,7 +127,7 @@ public static class CloudSync{
  }
  static async Task Handle(IntPtr target,Func<bool> done){
   await Task.Delay(800);
-  if(done()||!IsWindow(target))return;
+  if(done()||!IsWindow(target)){Log("окно уже закрыто или готово: "+Describe(target));return;}
   Focus(target);
   await Task.Delay(250);
   int cx=640,cy=360;
@@ -100,6 +135,7 @@ public static class CloudSync{
    cx=(rect.Left+rect.Right)/2;
    cy=(rect.Top+rect.Bottom)/2;
   }
+  Log("управление курсором: "+Describe(target));
   var handle=target;
   PadMouse.Start(()=>IsWindow(handle)&&!done(),180,cx,cy);
  }
@@ -117,7 +153,7 @@ public static class CloudSync{
   var seen=new HashSet<IntPtr>(SteamWindows());
   for(int i=0;i<seconds*2;i++){
    await Task.Delay(500);
-   if(done())break;
+   if(done()){Log("установка: окон больше нет, завершаем");break;}
    if(PadMouse.Active)continue;
    IntPtr target=IntPtr.Zero;
    foreach(var window in SteamWindows()){
@@ -125,6 +161,7 @@ public static class CloudSync{
    }
    if(target==IntPtr.Zero)continue;
    seen.Add(target);
+   Log("новое окно: "+Describe(target));
    await Handle(target,done);
   }
  }
@@ -153,6 +190,7 @@ public static class CloudSync{
   return true;
  }
  public static async Task<bool> ConfirmDialog(){
+  using var away=Away();
   await Dialogs(()=>false,60);
   return true;
  }
@@ -202,6 +240,8 @@ public static class CloudSync{
   return true;
  }
  public static async Task<bool> ConfirmInstall(string id){
+  using var away=Away();
+  Log("установка "+id+": старт");
   if(SteamUninstall.ManifestExists(id)){
    if(SteamUninstall.CleanStale(id))return true;
    if(SteamUninstall.ManifestExists(id))return true;
@@ -234,8 +274,12 @@ public static class CloudSync{
    await Dialogs(done,180);
    return SteamUninstall.ManifestExists(id);
   }
-  if(window!=IntPtr.Zero)await Handle(window,done);
+  if(window!=IntPtr.Zero){
+   Log("первое окно: "+Describe(window));
+   await Handle(window,done);
+  }
   await Dialogs(done,180);
+  Log("установка "+id+": конец");
   return SteamUninstall.ManifestExists(id);
  }
  public static async Task<bool> Force(string id){

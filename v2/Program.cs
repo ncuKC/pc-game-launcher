@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 namespace ConsoleLauncher;
@@ -64,6 +65,18 @@ public static class Program{
    if(!string.IsNullOrEmpty(exe))Process.Start(new ProcessStartInfo(exe,"--crashed"){UseShellExecute=false});
   }catch{}
  }
+ static void HookGrace(MainWindow window){
+  try{
+   var field=typeof(MainWindow).GetField("graceUntil",BindingFlags.NonPublic|BindingFlags.Instance);
+   if(field==null)return;
+   CloudSync.Extend=seconds=>window.Dispatcher.BeginInvoke(new Action(()=>{
+    try{
+     var target=DateTime.Now.AddSeconds(seconds);
+     if(field.GetValue(window) is DateTime current&&target>current)field.SetValue(window,target);
+    }catch{}
+   }));
+  }catch{}
+ }
  [STAThread]
  public static void Main(string[] args){
   Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
@@ -91,6 +104,7 @@ public static class Program{
   window.Loaded+=(_,_)=>{
    try{if(window.Content is Grid shell)shell.Children.Add(new ClipEditor());}catch{}
    try{NewsStyle.Attach(window);}catch{}
+   HookGrace(window);
    try{Recorder.Init();}catch{}
    if(!Crashed)return;
    try{new RestartNotice().Show();}catch{}
