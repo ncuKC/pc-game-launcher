@@ -19,6 +19,7 @@ public sealed class SideMenu:Border{
   public bool Danger;
   public string Name="";
   public string Description="";
+  public Func<string>? Live;
   public Func<Task> Run=()=>Task.CompletedTask;
  }
  static Color Hex(string text)=>(Color)ColorConverter.ConvertFromString(text);
@@ -30,7 +31,10 @@ public sealed class SideMenu:Border{
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
  const string RunName="SteamConsoleLauncher";
  const double BarWidth=530;
- readonly List<Entry> entries=new();
+ readonly Dictionary<string,List<Entry>> pages=new();
+ List<Entry> entries=new();
+ string build="main",page="main";
+ int mainIndex;
  readonly StackPanel list=new();
  readonly TextBlock status=new(){FontSize=22,Foreground=Ui.B("#FFE08A"),TextWrapping=TextWrapping.Wrap,LineHeight=30,Margin=new Thickness(0,22,0,0)};
  readonly TextBlock sideTitle=new(){FontSize=30,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap};
@@ -103,13 +107,18 @@ public sealed class SideMenu:Border{
   root.Children.Add(updateCard);
   root.Children.Add(list);
   updateTimer.Tick+=(_,_)=>RefreshUpdate();
+  Begin("main");
   Add("Продолжить","\ue768",()=>{close();return Task.CompletedTask;},"Закрыть меню и вернуться к списку игр.");
   Add("Свернуть лаунчер","\ue921",()=>{minimize();return Task.CompletedTask;},"Свернуть лаунчер в панель задач, чтобы увидеть рабочий стол или другие окна.");
-  Add("Обновить список игр","\ue895",()=>{
-   close();
-   OwnedSync.Request();
-   return Task.CompletedTask;
-  },"Заново загрузить игры из аккаунта Steam. Список кэшируется на 10 минут; здесь его можно обновить сразу.");
+  Sub("Запись и клипы","\ue714","rec","Просмотр и монтаж клипов, фоновая запись лаунчера и её качество.",()=>"Сейчас: "+(Recorder.Minutes==0?"фоновая запись выключена.":"последние "+Recorder.Minutes+" мин, 1080p, "+Recorder.Fps+" к/с."));
+  Sub("Steam","\ue77b","steam","Список игр из аккаунта и вход в Steam.",()=>{
+   var (linked,_,count)=Accounts.SteamStatus();
+   return linked?"Вы вошли, игр в аккаунте: "+count+".":"Вход не выполнен.";
+  });
+  Sub("Лаунчер","\ue713","app","Автозапуск, обновления и перезапуск самого лаунчера.",null);
+  Sub("Питание","\ue7e8","power","Перезагрузка и выключение компьютера.",null);
+  Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;},"Полностью закрыть лаунчер. Фоновая запись остановится.");
+  Begin("rec");
   Add("Записи игр (клипы)","\ue714",()=>{
    close();
    ClipEditor.Request();
@@ -117,12 +126,21 @@ public sealed class SideMenu:Border{
   },"Просмотр записей Steam и фоновой записи лаунчера. Выберите запись, отметьте начало (А) и конец (Б), сохраните клип в «Видео\\Steam Clips» и поделитесь им: QR-код для телефона или копирование файла.");
   record=Add("","\ue7c8",ToggleRecord,"Лаунчер сам записывает экран, когда запускается Steam-игра, и хранит последние 10, 20, 30 или 60 минут. Нажатие переключает значение. Звука в записи пока нет. Если включена запись Steam, отключите её, чтобы не нагружать видеокарту дважды.",false,"Фоновая запись");
   quality=Add("","\ue713",ToggleQuality,"1080p при 30 или 60 кадрах в секунду. 60 кадров плавнее, но нагрузка на видеокарту и размер файлов больше. Применится при следующем запуске игры.",false,"Качество записи");
+  Back();
+  Begin("steam");
+  Add("Обновить список игр","\ue895",()=>{
+   close();
+   OwnedSync.Request();
+   return Task.CompletedTask;
+  },"Заново загрузить игры из аккаунта Steam. Список кэшируется на 10 минут; здесь его можно обновить сразу.");
   account=Add("","\ue77b",()=>{
    close();
    if(Accounts.SteamStatus().Linked)Accounts.RequestSteamSignOut();
    else Accounts.RequestSteam();
    return Task.CompletedTask;
   },"Вход нужен, чтобы лаунчер показывал игры Steam. Выход скрывает игры Steam; Epic, GOG и «Свои» остаются.",false,"Аккаунт Steam");
+  Back();
+  Begin("app");
   autostart=Add("","\ue713",ToggleAutostart,"Запускать лаунчер вместе с Windows.",false,"Автозапуск Windows");
   Add("Проверить и обновить лаунчер","\ue896",Install,"Проверить новую версию лаунчера и установить её. Если запущена игра, установку нужно повторить после её закрытия.");
   Add("Перезапустить лаунчер","\ue117",()=>{
@@ -136,16 +154,22 @@ public sealed class SideMenu:Border{
    quit();
    return Task.CompletedTask;
   },"Закрыть лаунчер и снова открыть его через несколько секунд.");
+  Back();
+  Begin("power");
   restart=Add("Перезагрузить ПК","\ue72c",()=>Power(restart!,"/r"),"Перезагрузить компьютер. Нужно нажать ещё раз в течение 5 секунд.",true);
   shutdown=Add("Выключить ПК","\ue7e8",()=>Power(shutdown!,"/s"),"Выключить компьютер. Нужно нажать ещё раз в течение 5 секунд.",true);
-  Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;},"Полностью закрыть лаунчер. Фоновая запись остановится.");
+  Back();
+  entries=pages["main"];
   RefreshAutostart();
   RefreshAccount();
   RefreshRecord();
-  UpdateSide();
  }
- Entry Add(string text,string icon,Func<Task> run,string description,bool danger=false,string? name=null){
-  var entry=new Entry{Run=run,Danger=danger,Description=description,Name=name??text};
+ void Begin(string name){
+  build=name;
+  pages[name]=new List<Entry>();
+ }
+ Entry Add(string text,string icon,Func<Task> run,string description,bool danger=false,string? name=null,Func<string>? live=null){
+  var entry=new Entry{Run=run,Danger=danger,Description=description,Name=name??text,Live=live};
   entry.Icon=new TextBlock{Text=icon,FontFamily=Icons,FontSize=24,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
   entry.Label=new TextBlock{Text=text,FontSize=24,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
   var grid=new Grid();
@@ -158,15 +182,44 @@ public sealed class SideMenu:Border{
   group.Children.Add(entry.Scale);
   group.Children.Add(entry.Shift);
   entry.Box=new Border{Height=58,Margin=new Thickness(36,0,36,8),Padding=new Thickness(10,0,16,0),CornerRadius=new CornerRadius(12),Background=entry.Fill,RenderTransformOrigin=new Point(0,.5),RenderTransform=group,Child=grid};
-  list.Children.Add(entry.Box);
-  entries.Add(entry);
+  pages[build].Add(entry);
   return entry;
+ }
+ Entry Sub(string text,string icon,string target,string description,Func<string>? live){
+  return Add(text+"  \u203a",icon,()=>{Go(target,true);return Task.CompletedTask;},description,false,text,live);
+ }
+ void Back(){
+  Add("Назад","\ue72b",()=>{Go("main",true);return Task.CompletedTask;},"Вернуться в главное меню.");
+ }
+ void Go(string name,bool animate){
+  if(name!="main"&&page=="main")mainIndex=index;
+  page=name;
+  entries=pages[name];
+  index=name=="main"?Math.Clamp(mainIndex,0,entries.Count-1):0;
+  list.Children.Clear();
+  foreach(var entry in entries)list.Children.Add(entry.Box);
+  status.Text="";
+  ResetPower();
+  Highlight(true);
+  if(animate)Enter();
+ }
+ void Enter(){
+  var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+  for(int i=0;i<entries.Count;i++){
+   var entry=entries[i];
+   var delay=TimeSpan.FromMilliseconds(40+i*40);
+   entry.Box.Opacity=0;
+   entry.Shift.X=-50;
+   entry.Shift.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(-50,0,TimeSpan.FromMilliseconds(300)){BeginTime=delay,EasingFunction=ease});
+   entry.Box.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(260)){BeginTime=delay});
+  }
  }
  void UpdateSide(){
   if(entries.Count==0)return;
   var entry=entries[Math.Clamp(index,0,entries.Count-1)];
   sideTitle.Text=entry.Name;
-  sideText.Text=entry.Description;
+  var live=entry.Live?.Invoke()??"";
+  sideText.Text=live.Length>0?entry.Description+"\n\n"+live:entry.Description;
  }
  void SetBar(int percent){
   double target=BarWidth*Math.Clamp(percent,0,100)/100.0;
@@ -182,7 +235,7 @@ public sealed class SideMenu:Border{
   }else if(state==SelfUpdate.Phase.Ready){
    updateCard.Visibility=Visibility.Visible;
    updateTitle.Text="Обновление "+SelfUpdate.Version+" готово";
-   updateInfo.Text="Установится при закрытии лаунчера или по кнопке ниже.";
+   updateInfo.Text="Установится при закрытии лаунчера или через «Лаунчер» → «Проверить и обновить».";
    SetBar(100);
   }else if(state==SelfUpdate.Phase.Failed){
    updateCard.Visibility=Visibility.Visible;
@@ -195,8 +248,10 @@ public sealed class SideMenu:Border{
   open=true;
   closing++;
   Visibility=Visibility.Visible;
+  page="main";
+  mainIndex=0;
   index=0;
-  status.Text="";
+  Go("main",false);
   ResetPower();
   RefreshAutostart();
   RefreshAccount();
@@ -207,14 +262,7 @@ public sealed class SideMenu:Border{
   var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
   BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(220)));
   slide.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(-90,0,TimeSpan.FromMilliseconds(320)){EasingFunction=ease});
-  for(int i=0;i<entries.Count;i++){
-   var entry=entries[i];
-   var delay=TimeSpan.FromMilliseconds(60+i*40);
-   entry.Box.Opacity=0;
-   entry.Shift.X=-50;
-   entry.Shift.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(-50,0,TimeSpan.FromMilliseconds(300)){BeginTime=delay,EasingFunction=ease});
-   entry.Box.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(260)){BeginTime=delay});
-  }
+  Enter();
  }
  public void Close(){
   if(!open)return;
@@ -284,6 +332,7 @@ public sealed class SideMenu:Border{
  void RefreshRecord(){
   record.Label.Text="Фоновая запись: "+(Recorder.Minutes==0?"выключена":Recorder.Minutes+" мин");
   quality.Label.Text="Качество: 1080p, "+Recorder.Fps+" к/с";
+  UpdateSide();
  }
  Task ToggleQuality(){
   Recorder.ToggleFps();
