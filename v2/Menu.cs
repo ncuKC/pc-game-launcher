@@ -81,6 +81,11 @@ public sealed class SideMenu:Border{
    OwnedSync.Request();
    return Task.CompletedTask;
   });
+  Add("Записи игр (клипы)","\ue714",()=>{
+   close();
+   ClipEditor.Request();
+   return Task.CompletedTask;
+  });
   account=Add("","\ue77b",()=>{
    close();
    if(Accounts.SteamStatus().Linked)Accounts.RequestSteamSignOut();
