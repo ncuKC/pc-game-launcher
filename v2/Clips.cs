@@ -1,30 +1,41 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 namespace ConsoleLauncher;
-public sealed record Recording(string Id,string Game,string Folder,string Mpd,DateTime When,double Seconds);
+public sealed record Recording(string Dir,string AppId,string Name,DateTime Start,bool Clip,double Chunk,int Count){
+ public double Length=>Chunk*Count;
+}
 public static class Clips{
- static readonly Regex NameRx=new(@"^(?:bg|fg)_(\d+)_(\d{8})_(\d{6})$");
- static readonly Regex DurRx=new("mediaPresentationDuration=\"PT(?:(\\d+)H)?(?:(\\d+)M)?(?:([\\d.]+)S)?\"");
- static string SteamPath()=>Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Steam");
+ const string FfmpegUrl="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip";
+ static readonly Regex Folder=new(@"^(?:bg|fg)_(\d+)_(\d{8})_(\d{6})$");
+ static readonly Regex Number=new(@"-(\d+)\.m4s$");
+ static readonly Regex StreamId=new(@"^chunk-stream(\d+)-\d+\.m4s$");
+ static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
  public static string Tools=>Path.Combine(Library.Root,"ffmpeg");
  public static string Ffmpeg=>Path.Combine(Tools,"ffmpeg.exe");
- public static string Temp=>Path.Combine(Library.Root,"clips_tmp");
- public static string OutDir=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Steam Clips");
- static double Duration(string mpd){
+ public static bool HasFfmpeg=>File.Exists(Ffmpeg);
+ static string SteamPath()=>Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath",null) as string??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Steam");
+ static string Fmt(double value)=>value.ToString("0.###",Inv);
+ static int Num(string file){
+  var match=Number.Match(file);
+  return match.Success&&int.TryParse(match.Groups[1].Value,out var value)?value:0;
+ }
+ static double ChunkSeconds(string mpd){
   try{
-   using var reader=new StreamReader(mpd);
-   var buffer=new char[40000];
-   int read=reader.Read(buffer,0,buffer.Length);
-   var match=DurRx.Match(new string(buffer,0,read));
-   if(!match.Success)return 0;
-   double hours=match.Groups[1].Success?double.Parse(match.Groups[1].Value,CultureInfo.InvariantCulture):0;
-   double minutes=match.Groups[2].Success?double.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture):0;
-   double seconds=match.Groups[3].Success?double.Parse(match.Groups[3].Value,CultureInfo.InvariantCulture):0;
-   return hours*3600+minutes*60+seconds;
-  }catch{return 0;}
+   var text=File.ReadAllText(mpd);
+   var scale=Regex.Match(text,@"\stimescale=""(\d+)""");
+   double ticks=scale.Success?double.Parse(scale.Groups[1].Value,Inv):1;
+   var duration=Regex.Match(text,@"\sduration=""(\d+)""");
+   if(!duration.Success)duration=Regex.Match(text,@"<S\s[^>]*?\sd=""(\d+)""");
+   if(duration.Success&&ticks>0){
+    double value=double.Parse(duration.Groups[1].Value,Inv)/ticks;
+    if(value>0.2&&value<60)return value;
+   }
+  }catch{}
+  return 3;
  }
  public static List<Recording> Scan(){
   var result=new List<Recording>();
@@ -32,80 +43,147 @@ public static class Clips{
    var users=Path.Combine(SteamPath(),"userdata");
    if(!Directory.Exists(users))return result;
    foreach(var user in Directory.GetDirectories(users)){
-    var video=Path.Combine(user,"gamerecordings","video");
-    if(!Directory.Exists(video))continue;
-    foreach(var folder in Directory.GetDirectories(video)){
-     var mpd=Path.Combine(folder,"session.mpd");
-     if(!File.Exists(mpd))continue;
-     var match=NameRx.Match(Path.GetFileName(folder));
-     if(!match.Success)continue;
-     var id=match.Groups[1].Value;
-     if(!DateTime.TryParseExact(match.Groups[2].Value+match.Groups[3].Value,"yyyyMMddHHmmss",CultureInfo.InvariantCulture,DateTimeStyles.None,out var when))when=Directory.GetLastWriteTime(folder);
-     string game=Art.Names.TryGetValue(id,out var name)?name:"Игра "+id;
-     result.Add(new Recording(id,game,folder,mpd,when,Duration(mpd)));
+    var root=Path.Combine(user,"gamerecordings");
+    if(!Directory.Exists(root))continue;
+    IEnumerable<string> found;
+    try{found=Directory.EnumerateFiles(root,"session.mpd",SearchOption.AllDirectories).ToList();}catch{continue;}
+    foreach(var mpd in found){
+     try{
+      var dir=Path.GetDirectoryName(mpd)!;
+      var match=Folder.Match(Path.GetFileName(dir));
+      if(!match.Success)continue;
+      int count=Directory.GetFiles(dir,"chunk-stream0-*.m4s").Length;
+      if(count<1)continue;
+      var appId=match.Groups[1].Value;
+      if(!DateTime.TryParseExact(match.Groups[2].Value+match.Groups[3].Value,"yyyyMMddHHmmss",Inv,DateTimeStyles.None,out var start))start=File.GetCreationTime(dir);
+      bool clip=dir.Contains(Path.DirectorySeparatorChar+"clips"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
+      var name=Art.Names.TryGetValue(appId,out var known)?known:"Игра "+appId;
+      result.Add(new Recording(dir,appId,name,start,clip,ChunkSeconds(mpd),count));
+     }catch{}
     }
    }
   }catch{}
-  return result.OrderByDescending(item=>item.When).ToList();
+  return result.OrderByDescending(item=>item.Start).ToList();
  }
- public static async Task<bool> EnsureFfmpeg(Action<string> note){
-  if(File.Exists(Ffmpeg))return true;
-  string[] urls={"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip","https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"};
-  Directory.CreateDirectory(Tools);
-  var zip=Path.Combine(Tools,"download.zip");
-  foreach(var url in urls){
-   try{
-    note("Загрузка ffmpeg…");
-    using var client=new HttpClient{Timeout=TimeSpan.FromMinutes(15)};
-    using var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead);
+ public static async Task<bool> EnsureFfmpeg(Action<string> report){
+  if(HasFfmpeg)return true;
+  try{
+   Directory.CreateDirectory(Tools);
+   var zip=Path.Combine(Tools,"ffmpeg.zip");
+   report("Загрузка ffmpeg (один раз, ~80 МБ)…");
+   using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(15)})
+   using(var response=await client.GetAsync(FfmpegUrl,HttpCompletionOption.ResponseHeadersRead)){
     response.EnsureSuccessStatusCode();
     long total=response.Content.Headers.ContentLength??0;
-    using(var input=await response.Content.ReadAsStreamAsync())
-    using(var output=File.Create(zip)){
-     var buffer=new byte[81920];
-     long done=0;
-     int read;
-     var lastNote=DateTime.MinValue;
-     while((read=await input.ReadAsync(buffer,0,buffer.Length))>0){
-      await output.WriteAsync(buffer,0,read);
-      done+=read;
-      if((DateTime.Now-lastNote).TotalMilliseconds>400){
-       lastNote=DateTime.Now;
-       note(total>0?"Загрузка ffmpeg… "+(done*100/total)+"%":"Загрузка ffmpeg… "+(done/1048576)+" МБ");
-      }
+    using var input=await response.Content.ReadAsStreamAsync();
+    using var output=File.Create(zip);
+    var buffer=new byte[81920];
+    long done=0;
+    var shown=DateTime.MinValue;
+    int read;
+    while((read=await input.ReadAsync(buffer,0,buffer.Length))>0){
+     await output.WriteAsync(buffer,0,read);
+     done+=read;
+     if(total>0&&(DateTime.Now-shown).TotalMilliseconds>400){
+      shown=DateTime.Now;
+      report("Загрузка ffmpeg… "+(done*100/total)+"%");
      }
     }
-    note("Распаковка ffmpeg…");
-    using(var archive=ZipFile.OpenRead(zip)){
-     var entry=archive.Entries.FirstOrDefault(item=>item.Name.Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase));
-     if(entry==null)continue;
-     entry.ExtractToFile(Ffmpeg,true);
+   }
+   report("Распаковка ffmpeg…");
+   await Task.Run(()=>{
+    using var archive=ZipFile.OpenRead(zip);
+    foreach(var entry in archive.Entries){
+     if(entry.Name.Length==0)continue;
+     var full=entry.FullName.Replace('\\','/');
+     if(!full.Contains("/bin/"))continue;
+     var lower=entry.Name.ToLowerInvariant();
+     if(!lower.EndsWith(".exe")&&!lower.EndsWith(".dll"))continue;
+     if(lower=="ffplay.exe")continue;
+     entry.ExtractToFile(Path.Combine(Tools,entry.Name),true);
     }
-    try{File.Delete(zip);}catch{}
-    if(File.Exists(Ffmpeg))return true;
-   }catch{}
+   });
+   try{File.Delete(zip);}catch{}
+   if(!HasFfmpeg){report("В архиве не нашлось ffmpeg.exe");return false;}
+   report("");
+   return true;
+  }catch(Exception ex){
+   report("Не удалось получить ffmpeg: "+ex.Message);
+   return false;
   }
-  try{if(File.Exists(zip))File.Delete(zip);}catch{}
-  return false;
  }
- public static async Task<bool> Run(string args,double total,Action<int> progress){
+ static async Task<bool> Run(string args){
   try{
    var info=new ProcessStartInfo(Ffmpeg,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
-   using var process=new Process{StartInfo=info};
-   var rx=new Regex(@"time=(\d+):(\d\d):(\d\d(?:\.\d+)?)");
-   process.ErrorDataReceived+=(_,e)=>{
-    if(e.Data==null)return;
-    var match=rx.Match(e.Data);
-    if(!match.Success||total<=0)return;
-    double seconds=int.Parse(match.Groups[1].Value)*3600+int.Parse(match.Groups[2].Value)*60+double.Parse(match.Groups[3].Value,CultureInfo.InvariantCulture);
-    progress((int)Math.Clamp(seconds*100/total,0,100));
-   };
-   process.OutputDataReceived+=(_,_)=>{};
-   process.Start();
-   process.BeginErrorReadLine();
-   process.BeginOutputReadLine();
+   using var process=Process.Start(info);
+   if(process==null)return false;
+   _=process.StandardOutput.ReadToEndAsync();
+   _=process.StandardError.ReadToEndAsync();
    await process.WaitForExitAsync();
    return process.ExitCode==0;
   }catch{return false;}
+ }
+ static List<int> Streams(string dir){
+  var list=new HashSet<int>();
+  foreach(var file in Directory.GetFiles(dir,"chunk-stream*.m4s")){
+   var match=StreamId.Match(Path.GetFileName(file));
+   if(match.Success&&int.TryParse(match.Groups[1].Value,out var value))list.Add(value);
+  }
+  return list.OrderBy(item=>item).ToList();
+ }
+ static async Task Join(string dir,int stream,int from,int to,string output){
+  var files=Directory.GetFiles(dir,"chunk-stream"+stream+"-*.m4s").OrderBy(Num).ToList();
+  using var target=File.Create(output);
+  var init=Path.Combine(dir,"init-stream"+stream+".m4s");
+  if(File.Exists(init)){
+   using var source=File.OpenRead(init);
+   await source.CopyToAsync(target);
+  }
+  for(int index=from;index<=to&&index<files.Count;index++){
+   using var source=File.OpenRead(files[index]);
+   await source.CopyToAsync(target);
+  }
+ }
+ public static async Task<string?> Frame(Recording recording,double time,string output){
+  int index=Math.Clamp((int)(time/recording.Chunk),0,recording.Count-1);
+  var temp=Path.Combine(Path.GetTempPath(),"sc_frame_"+Guid.NewGuid().ToString("N")+".mp4");
+  try{
+   await Join(recording.Dir,0,index,Math.Min(index+1,recording.Count-1),temp);
+   double offset=Math.Max(0,time-index*recording.Chunk);
+   bool ok=await Run("-y -v error -ss "+Fmt(offset)+" -i \""+temp+"\" -frames:v 1 -vf scale=1280:-2 -q:v 4 \""+output+"\"");
+   return ok&&File.Exists(output)?output:null;
+  }catch{return null;}
+  finally{try{File.Delete(temp);}catch{}}
+ }
+ public static async Task<(bool Ok,string Message)> Export(Recording recording,double start,double end){
+  if(!HasFfmpeg)return (false,"ffmpeg не установлен");
+  if(end-start<0.5)return (false,"Клип слишком короткий");
+  int from=Math.Clamp((int)(start/recording.Chunk),0,recording.Count-1);
+  int to=Math.Clamp((int)(end/recording.Chunk),from,recording.Count-1);
+  var temp=Path.Combine(Path.GetTempPath(),"sc_clip_"+Guid.NewGuid().ToString("N"));
+  try{
+   Directory.CreateDirectory(temp);
+   var inputs=new List<string>();
+   foreach(var stream in Streams(recording.Dir).Take(3)){
+    var file=Path.Combine(temp,"s"+stream+".mp4");
+    await Join(recording.Dir,stream,from,to,file);
+    inputs.Add(file);
+   }
+   if(inputs.Count==0)return (false,"В записи нет данных");
+   var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Steam Clips");
+   Directory.CreateDirectory(folder);
+   var safe=new string(recording.Name.Select(ch=>Path.GetInvalidFileNameChars().Contains(ch)?'_':ch).ToArray());
+   var output=Path.Combine(folder,safe+"_"+recording.Start.AddSeconds(start).ToString("yyyy-MM-dd_HH-mm-ss")+".mp4");
+   double offset=Math.Max(0,start-from*recording.Chunk);
+   var args=new StringBuilder("-y -v error");
+   foreach(var file in inputs)args.Append(" -ss ").Append(Fmt(offset)).Append(" -i \"").Append(file).Append('"');
+   args.Append(" -t ").Append(Fmt(end-start));
+   for(int index=0;index<inputs.Count;index++)args.Append(" -map ").Append(index);
+   args.Append(" -c copy -movflags +faststart \"").Append(output).Append('"');
+   bool ok=await Run(args.ToString());
+   if(!ok||!File.Exists(output))return (false,"Не удалось собрать видео (ffmpeg вернул ошибку)");
+   return (true,"Сохранено: "+output);
+  }catch(Exception ex){return (false,"Ошибка: "+ex.Message);}
+  finally{try{Directory.Delete(temp,true);}catch{}}
  }
 }

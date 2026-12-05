@@ -16,7 +16,7 @@ public sealed class Gamepad:IDisposable{
  [DllImport(Dll,CallingConvention=CallingConvention.Cdecl)]static extern short SDL_GetGamepadAxis(IntPtr pad,int axis);
  [DllImport(Dll,CallingConvention=CallingConvention.Cdecl)][return:MarshalAs(UnmanagedType.I1)]static extern bool SDL_PollEvent(IntPtr ev);
  [DllImport(Dll,CallingConvention=CallingConvention.Cdecl)]static extern int SDL_GetGamepadButtonLabel(IntPtr gamepad,int button);public string ButtonLabel(int code){int label=pad==IntPtr.Zero?0:SDL_GetGamepadButtonLabel(pad,code);return label switch{1=>"A",2=>"B",3=>"X",4=>"Y",5=>"×",6=>"○",7=>"□",8=>"△",_=>new[]{"A","B","X","Y"}[Math.Clamp(code,0,3)]};}IntPtr pad;bool ready;bool ltBefore,rtBefore;bool wasActive;long mutedUntil;readonly bool[] before=new bool[26];readonly long[] repeatAt=new long[26];long next;
- public double LeftX,LeftY,RightX,RightY;public bool SuppressLeftStick;
+ public double LeftX,LeftY,RightX,RightY;public bool SuppressLeftStick;public static bool Blocked;
  static double Norm(int v){double d=v/32767.0;return Math.Abs(d)<.2?0:d;}
  public Gamepad(){try{try{SDL_SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS","1");}catch(EntryPointNotFoundException){}ready=SDL_Init(0x00002000);}catch(DllNotFoundException){}catch(BadImageFormatException){}}
  public bool ComboHeld()=>ready&&pad!=IntPtr.Zero&&SDL_GetGamepadButton(pad,PadButton.Back)&&SDL_GetGamepadButton(pad,PadButton.Start);
@@ -31,6 +31,7 @@ public sealed class Gamepad:IDisposable{
   if(active&&!wasActive)mutedUntil=Math.Max(mutedUntil,tick+800);
   wasActive=active;
   if(tick<mutedUntil)active=false;
+  if(Blocked)active=false;
   for(int i=0;i<26;i++){bool down=SDL_GetGamepadButton(pad,i);if(active&&down&&!before[i]){pressed.Add(i);repeatAt[i]=tick+RepeatDelayMs;}else if(active&&down&&PadButton.IsDirection(i)&&tick>=repeatAt[i]){pressed.Add(i);repeatAt[i]=tick+RepeatIntervalMs;}before[i]=down;}
   bool lt=SDL_GetGamepadAxis(pad,4)>14000,rt=SDL_GetGamepadAxis(pad,5)>14000;
   if(active&&lt&&!ltBefore)pressed.Add(PadButton.LeftTrigger);if(active&&rt&&!rtBefore)pressed.Add(PadButton.RightTrigger);

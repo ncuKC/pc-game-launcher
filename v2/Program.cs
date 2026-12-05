@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 namespace ConsoleLauncher;
 public static class Program{
  public static bool Crashed;
@@ -86,6 +87,7 @@ public static class Program{
   var window=new MainWindow();
   window.Closed+=(_,_)=>MarkClean();
   window.Loaded+=(_,_)=>{
+   try{if(window.Content is Grid shell)shell.Children.Add(new ClipEditor());}catch{}
    if(!Crashed)return;
    try{new RestartNotice().Show();}catch{}
   };
