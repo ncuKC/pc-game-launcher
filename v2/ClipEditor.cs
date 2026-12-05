@@ -13,13 +13,14 @@ public sealed class ClipEditor:Grid{
  static extern uint XInputGetState(uint index,out XState state);
  const ushort Up=0x0001,Down=0x0002,Left=0x0004,Right=0x0008,BtnStart=0x0010,Lb=0x0100,Rb=0x0200,BtnA=0x1000,BtnB=0x2000,BtnX=0x4000,BtnY=0x8000;
  const double TrackWidth=1500;
+ const int PageSize=8;
  public static event Action? Requested;
  public static void Request()=>Requested?.Invoke();
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(16)};
  readonly TextBlock message=new(){FontSize=24,Foreground=Ui.B("#FFE08A"),Margin=new Thickness(80,130,80,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly TextBlock info=new(){FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Margin=new Thickness(210,935,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly WrapPanel hint=new(){VerticalAlignment=VerticalAlignment.Center};
- readonly StackPanel listPanel=new(){Margin=new Thickness(80,210,0,0),Width=1700,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
+ readonly StackPanel listPanel=new(){Margin=new Thickness(80,190,0,0),Width=1700,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly Border frameBox=new(){Width=1200,Height=675,Background=Brushes.Black,CornerRadius=new CornerRadius(10),Margin=new Thickness(360,170,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,ClipToBounds=true,Visibility=Visibility.Collapsed};
  readonly Image frame=new(){Stretch=Stretch.Uniform};
  readonly MediaElement player=new(){LoadedBehavior=MediaState.Manual,UnloadedBehavior=MediaState.Manual,Stretch=Stretch.Uniform,Volume=1,Visibility=Visibility.Collapsed};
@@ -35,10 +36,10 @@ public sealed class ClipEditor:Grid{
  Recording? current;
  ClipShare? share;
  string? lastFile,previewFile;
- int mode,selected,frameSwitch;
+ int mode,selected,frameSwitch,armedIndex=-1;
  double position,pointA,pointB=-1,hold,previewStart,seekTo;
  bool busy,frameBusy,playing;
- DateTime frameDue=DateTime.MaxValue,last=DateTime.Now,repeatAt=DateTime.MinValue,ignoreUntil=DateTime.MinValue;
+ DateTime frameDue=DateTime.MaxValue,last=DateTime.Now,repeatAt=DateTime.MinValue,ignoreUntil=DateTime.MinValue,armedAt=DateTime.MinValue;
  ushort before;
  bool ltBefore,rtBefore;
  public ClipEditor(){
@@ -100,6 +101,7 @@ public sealed class ClipEditor:Grid{
   Visibility=Visibility.Visible;
   mode=1;
   selected=0;
+  armedIndex=-1;
   ignoreUntil=DateTime.Now.AddMilliseconds(600);
   message.Text="Ищу записи…";
   Show();
@@ -121,6 +123,7 @@ public sealed class ClipEditor:Grid{
    }
   }catch{items=new List<Recording>();}
   selected=0;
+  armedIndex=-1;
   message.Text=items.Count==0?"Записей не найдено. Включите запись игры в Steam → Настройки → Запись игры.":"";
   if(mode==1)Show();
  }
@@ -207,17 +210,22 @@ public sealed class ClipEditor:Grid{
     Ui.Hints(hint,("A","Поделиться (QR для телефона)"),("X","Копировать файл"),("Y","Править дальше"),("B","К списку"));
     break;
    default:
-    Ui.Hints(hint,("▲▼","Выбрать"),("A","Открыть"),("Y","Искать на всех дисках"),("B","Закрыть"));
+    Ui.Hints(hint,("▲▼","Выбрать"),("A","Открыть"),("X","Удалить"),("Y","Искать на всех дисках"),("B","Закрыть"));
     break;
   }
   if(edit)return;
   listPanel.Children.Clear();
-  int first=Math.Max(0,Math.Min(selected-4,items.Count-9));
-  for(int index=first;index<Math.Min(items.Count,first+9);index++){
+  int first=Math.Max(0,Math.Min(selected-PageSize/2,items.Count-PageSize));
+  for(int index=first;index<Math.Min(items.Count,first+PageSize);index++){
    var item=items[index];
    bool on=index==selected;
-   var text=new TextBlock{Text=item.Name+"   ·   "+item.Start.ToString("d MMM HH:mm")+"   ·   "+Fmt(item.Length)+"   ·   "+(item.Clip?"клип":"фоновая запись"),FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=on?Ui.B("#0E141B"):Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};
-   listPanel.Children.Add(new Border{Height=64,Margin=new Thickness(0,0,0,8),Padding=new Thickness(24,0,24,0),CornerRadius=new CornerRadius(12),Background=on?Ui.B("#66C0F4"):Ui.B("#26FFFFFF"),Child=text});
+   bool armed=index==armedIndex&&(DateTime.Now-armedAt).TotalSeconds<5;
+   var title=new TextBlock{Text=armed?"Нажмите X ещё раз — удалить безвозвратно: "+item.Name:item.Name+"   ·   "+item.Start.ToString("d MMM HH:mm")+"   ·   "+Fmt(item.Length)+"   ·   "+(item.Clip?"клип":"фоновая запись"),FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=armed?Brushes.White:on?Ui.B("#0E141B"):Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis};
+   var path=new TextBlock{Text=ClipFiles.Target(item),FontSize=15,Foreground=armed?Ui.B("#FFE0E0"):on?Ui.B("#1D3A52"):Ui.B("#8FA3B8"),TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,3,0,0)};
+   var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+   stack.Children.Add(title);
+   stack.Children.Add(path);
+   listPanel.Children.Add(new Border{Height=82,Margin=new Thickness(0,0,0,8),Padding=new Thickness(24,0,24,0),CornerRadius=new CornerRadius(12),Background=armed?Ui.B("#E5484D"):on?Ui.B("#66C0F4"):Ui.B("#26FFFFFF"),Child=stack});
   }
  }
  void Update(){
@@ -254,6 +262,28 @@ public sealed class ClipEditor:Grid{
    Update();
    frameDue=DateTime.Now;
   }finally{busy=false;}
+ }
+ async void DeleteSelected(DateTime now){
+  if(items.Count==0||busy)return;
+  var item=items[selected];
+  if(armedIndex!=selected||(now-armedAt).TotalSeconds>=5){
+   armedIndex=selected;
+   armedAt=now;
+   message.Text="Нажмите X ещё раз в течение 5 секунд, чтобы удалить эту запись вместе с папкой. Это нельзя отменить.";
+   Show();
+   return;
+  }
+  armedIndex=-1;
+  busy=true;
+  message.Text="Удаляю…";
+  var result=await Task.Run(()=>ClipFiles.Delete(item));
+  busy=false;
+  if(result.Ok){
+   items.Remove(item);
+   selected=Math.Clamp(selected,0,Math.Max(0,items.Count-1));
+  }
+  message.Text=result.Message+(result.Ok&&items.Count==0?" Записей больше нет.":"");
+  if(mode==1)Show();
  }
  async void LoadFrame(){
   var item=current;
@@ -350,16 +380,23 @@ public sealed class ClipEditor:Grid{
   if(now<ignoreUntil)return;
   double lx=Norm(state.LX),ly=Norm(state.LY);
   if(mode==1){
+   if(armedIndex>=0&&(now-armedAt).TotalSeconds>=5){
+    armedIndex=-1;
+    message.Text="";
+    Show();
+   }
    int move=0;
    if((pressed&Up)!=0)move=-1;
    else if((pressed&Down)!=0)move=1;
    else if(Math.Abs(ly)>.6&&now>=repeatAt){move=ly>0?-1:1;repeatAt=now.AddMilliseconds(220);}
    if(move!=0&&items.Count>0){
+    if(armedIndex>=0){armedIndex=-1;message.Text="";}
     selected=(selected+move+items.Count)%items.Count;
     Show();
    }
-   if((pressed&BtnA)!=0&&items.Count>0)OpenRecording(items[selected]);
-   if((pressed&BtnY)!=0)_=Reload(true);
+   if((pressed&BtnX)!=0)DeleteSelected(now);
+   if((pressed&BtnA)!=0&&items.Count>0&&!busy)OpenRecording(items[selected]);
+   if((pressed&BtnY)!=0&&!busy)_=Reload(true);
    if((pressed&BtnB)!=0)CloseAll();
    return;
   }
