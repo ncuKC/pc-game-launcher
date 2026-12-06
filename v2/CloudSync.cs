@@ -27,6 +27,7 @@ public static class CloudSync{
  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from,uint to,bool attach);
  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
  public static Action<int>? Extend;
+ static IntPtr pointed;
  sealed class Keeper:IDisposable{
   readonly CancellationTokenSource source=new();
   public Keeper(){
@@ -91,27 +92,33 @@ public static class CloudSync{
   },IntPtr.Zero);
   return list;
  }
- static bool DialogOpen(HashSet<IntPtr> baseline){
+ static List<IntPtr> Dialogs(HashSet<IntPtr> baseline){
+  var result=new List<IntPtr>();
   foreach(var window in SteamWindows()){
    if(baseline.Contains(window))continue;
-   if(GetWindowRect(window,out var rect)&&rect.Right-rect.Left<1100&&rect.Bottom-rect.Top<800)return true;
+   if(GetWindowRect(window,out var rect)&&rect.Right-rect.Left<1100&&rect.Bottom-rect.Top<800)result.Add(window);
   }
-  return false;
+  return result;
  }
+ static bool DialogOpen(HashSet<IntPtr> baseline)=>Dialogs(baseline).Count>0;
  static void HideDialogs(HashSet<IntPtr> baseline){
   try{
    foreach(var window in SteamWindows()){
     if(baseline.Contains(window))continue;
-    if(GetWindowRect(window,out var rect)&&rect.Right-rect.Left<1100&&rect.Bottom-rect.Top<800){
-     Log("сворачиваем окно: "+Describe(window));
-     ShowWindow(window,6);
-    }
+    Log("сворачиваем окно: "+Describe(window));
+    ShowWindow(window,6);
+   }
+   if(pointed!=IntPtr.Zero&&IsWindow(pointed)){
+    Log("сворачиваем окно Steam: "+Describe(pointed));
+    ShowWindow(pointed,6);
    }
   }catch{}
+  pointed=IntPtr.Zero;
  }
- static long DownloadSize(string id){
+ static string? DownloadStarted(string id){
   try{
    foreach(var folder in SteamUninstall.Folders()){
+    if(Directory.Exists(Path.Combine(folder,"downloading",id)))return "папка downloading";
     var manifest=Path.Combine(folder,"appmanifest_"+id+".acf");
     if(!File.Exists(manifest))continue;
     string text;
@@ -119,11 +126,11 @@ public static class CloudSync{
     using(var reader=new StreamReader(stream))text=reader.ReadToEnd();
     foreach(var line in text.Split('\n')){
      var parts=line.Split('"');
-     if(parts.Length>=4&&parts[1]=="BytesToDownload"&&long.TryParse(parts[3],out var size))return size;
+     if(parts.Length>=4&&parts[1]=="BytesToDownload"&&long.TryParse(parts[3],out var size)&&size>0)return "размер "+size;
     }
    }
   }catch{}
-  return 0;
+  return null;
  }
  static long RunningApp(){
   try{return Convert.ToInt64(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0));}catch{return 0;}
@@ -175,7 +182,7 @@ public static class CloudSync{
   }
   return IntPtr.Zero;
  }
- static async Task Dialogs(Func<bool> done,int seconds,bool sticky=false){
+ static async Task Watch(Func<bool> done,int seconds,bool sticky=false){
   var seen=new HashSet<IntPtr>(SteamWindows());
   for(int i=0;i<seconds*2;i++){
    await Task.Delay(500);
@@ -208,6 +215,7 @@ public static class CloudSync{
    }
   }
   if(best==IntPtr.Zero)return false;
+  pointed=best;
   await Task.Delay(1200);
   Focus(best);
   await Task.Delay(300);
@@ -222,11 +230,11 @@ public static class CloudSync{
  }
  public static async Task<bool> ConfirmDialog(){
   using var away=Away();
-  await Dialogs(()=>false,60);
+  await Watch(()=>false,60);
   return true;
  }
  public static async Task<bool> ConfirmLaunch(){
-  await Dialogs(()=>RunningApp()!=0,40);
+  await Watch(()=>RunningApp()!=0,40);
   return true;
  }
  public static async Task<bool> Uninstall(string id){
@@ -273,6 +281,7 @@ public static class CloudSync{
  public static async Task<bool> ConfirmInstall(string id){
   using var away=Away();
   Log("установка "+id+": старт");
+  pointed=IntPtr.Zero;
   if(SteamUninstall.ManifestExists(id)){
    if(SteamUninstall.CleanStale(id))return true;
    if(SteamUninstall.ManifestExists(id))return true;
@@ -285,6 +294,7 @@ public static class CloudSync{
   DateTime? startedAt=null;
   DateTime checkedAt=DateTime.MinValue;
   bool dialogs=false;
+  string shown="";
   Func<bool> done=()=>{
    if(!SteamUninstall.ManifestExists(id)){manifestAt=null;return false;}
    manifestAt??=DateTime.Now;
@@ -292,16 +302,18 @@ public static class CloudSync{
    if((DateTime.Now-checkedAt).TotalMilliseconds>600){
     checkedAt=DateTime.Now;
     if(startedAt==null){
-     long size=DownloadSize(id);
-     if(size>0){startedAt=DateTime.Now;Log("загрузка началась, размер "+size);}
+     var reason=DownloadStarted(id);
+     if(reason!=null){startedAt=DateTime.Now;Log("загрузка началась: "+reason);}
     }
-    bool now=DialogOpen(baseline);
-    if(now!=dialogs){dialogs=now;Log(now?"есть окно установщика":"окон установщика нет");}
+    var open=Dialogs(baseline);
+    var names=string.Join(" | ",open.Select(Describe));
+    if(names!=shown){shown=names;Log("окна установщика: "+(names.Length>0?names:"нет"));}
+    dialogs=open.Count>0;
     if(dialogs)idleSince=null;
     else idleSince??=DateTime.Now;
    }
    if(startedAt!=null&&(DateTime.Now-startedAt.Value).TotalSeconds>=3)return true;
-   return !dialogs&&idleSince!=null&&(DateTime.Now-idleSince.Value).TotalSeconds>=10;
+   return !dialogs&&idleSince!=null&&(DateTime.Now-idleSince.Value).TotalSeconds>=6;
   };
   var seen=new HashSet<IntPtr>(SteamWindows());
   var window=await NewWindow(seen,done,7);
@@ -312,7 +324,8 @@ public static class CloudSync{
   if(window==IntPtr.Zero&&!done()){
    Open("steam://nav/games/details/"+id);
    await PointAtSteam();
-   await Dialogs(done,180,true);
+   await Watch(done,180,true);
+   PadMouse.Stop();
    HideDialogs(baseline);
    return SteamUninstall.ManifestExists(id);
   }
@@ -320,7 +333,7 @@ public static class CloudSync{
    Log("первое окно: "+Describe(window));
    await Handle(window,done,true);
   }
-  await Dialogs(done,300,true);
+  await Watch(done,300,true);
   PadMouse.Stop();
   HideDialogs(baseline);
   Log("установка "+id+": конец");

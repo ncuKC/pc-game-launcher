@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -20,6 +21,7 @@ public sealed class SideMenu:Border{
   public string Name="";
   public string Description="";
   public string BaseLabel="";
+  public string Target="";
   public Func<string>? Live;
   public Func<Task> Run=()=>Task.CompletedTask;
  }
@@ -33,6 +35,7 @@ public sealed class SideMenu:Border{
  const string RunName="PCGameLauncher";
  const string OldRunName="SteamConsoleLauncher";
  const double BarWidth=530;
+ static SideMenu? current;
  readonly Dictionary<string,List<Entry>> pages=new();
  List<Entry> entries=new();
  string build="main",page="main",storageSummary="";
@@ -60,7 +63,39 @@ public sealed class SideMenu:Border{
  int index,closing;
  bool busy,open;
  public bool IsOpen=>open;
+ static SideMenu(){
+  EventManager.RegisterClassHandler(typeof(Window),Keyboard.PreviewKeyDownEvent,new KeyEventHandler(OnWindowKey));
+ }
+ static void OnWindowKey(object sender,KeyEventArgs e){
+  var menu=current;
+  if(menu==null||!menu.open||e.Handled)return;
+  if(sender!=Window.GetWindow(menu))return;
+  if(e.Key==Key.Right&&menu.Forward())e.Handled=true;
+  else if(e.Key==Key.Left&&menu.Backward())e.Handled=true;
+ }
+ static void OnPad(int code){
+  var menu=current;
+  if(menu==null||!menu.open)return;
+  if(code==PadButton.DpadRight)menu.Forward();
+  else if(code==PadButton.DpadLeft)menu.Backward();
+ }
+ bool Forward(){
+  if(!open||busy||entries.Count==0)return false;
+  var entry=entries[Math.Clamp(index,0,entries.Count-1)];
+  if(entry.Target.Length==0)return false;
+  Sound.Play("select");
+  Activate();
+  return true;
+ }
+ bool Backward(){
+  if(!open||page=="main")return false;
+  Sound.Play("back");
+  Go("main",true);
+  return true;
+ }
  public SideMenu(Action close,Action quit,Action minimize){
+  current=this;
+  Gamepad.Pressed+=OnPad;
   Width=1260;
   HorizontalAlignment=HorizontalAlignment.Left;
   Visibility=Visibility.Collapsed;
@@ -131,7 +166,7 @@ public sealed class SideMenu:Border{
    ClipEditor.Request();
    return Task.CompletedTask;
   },"Просмотр записей Steam и фоновой записи лаунчера. Выберите запись, посмотрите её кнопкой просмотра, отметьте начало (А) и конец (Б), сохраните клип в «Видео\\Steam Clips» и поделитесь им: QR-код для телефона или копирование файла.");
-  record=Add("","\ue7c8",ToggleRecord,"Лаунчер сам записывает экран, когда запускается Steam-игра, и хранит последние 10, 20, 30 или 60 минут. Нажатие переключает значение. Звука в записи пока нет. Если включена запись Steam, отключите её, чтобы не нагружать видеокарту дважды.",false,"Фоновая запись");
+  record=Add("","\ue7c8",ToggleRecord,"Лаунчер сам записывает экран и системный звук, когда запускается Steam-игра, и хранит последние 10, 20, 30 или 60 минут. Нажатие переключает значение. Если включена запись Steam, отключите её, чтобы не нагружать видеокарту дважды.",false,"Фоновая запись");
   quality=Add("","\ue713",ToggleQuality,"1080p при 30 или 60 кадрах в секунду. 60 кадров плавнее, но нагрузка на видеокарту и размер файлов больше. Применится при следующем запуске игры.",false,"Качество записи");
   Back();
   Begin("storage");
@@ -199,10 +234,12 @@ public sealed class SideMenu:Border{
   return entry;
  }
  Entry Sub(string text,string icon,string target,string description,Func<string>? live){
-  return Add(text+"  \u203a",icon,()=>{Go(target,true);return Task.CompletedTask;},description,false,text,live);
+  var entry=Add(text+"  \u203a",icon,()=>{Go(target,true);return Task.CompletedTask;},description,false,text,live);
+  entry.Target=target;
+  return entry;
  }
  void Back(){
-  Add("Назад","\ue72b",()=>{Go("main",true);return Task.CompletedTask;},"Вернуться в главное меню.");
+  Add("Назад","\ue72b",()=>{Go("main",true);return Task.CompletedTask;},"Вернуться в главное меню (или нажмите влево).");
  }
  static void SetLabel(Entry entry,string text){
   entry.BaseLabel=text;

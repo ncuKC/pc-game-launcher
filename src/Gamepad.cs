@@ -17,6 +17,7 @@ public sealed class Gamepad:IDisposable{
  [DllImport(Dll,CallingConvention=CallingConvention.Cdecl)][return:MarshalAs(UnmanagedType.I1)]static extern bool SDL_PollEvent(IntPtr ev);
  [DllImport(Dll,CallingConvention=CallingConvention.Cdecl)]static extern int SDL_GetGamepadButtonLabel(IntPtr gamepad,int button);public string ButtonLabel(int code){int label=pad==IntPtr.Zero?0:SDL_GetGamepadButtonLabel(pad,code);return label switch{1=>"A",2=>"B",3=>"X",4=>"Y",5=>"×",6=>"○",7=>"□",8=>"△",_=>new[]{"A","B","X","Y"}[Math.Clamp(code,0,3)]};}IntPtr pad;bool ready;bool ltBefore,rtBefore;bool wasActive;long mutedUntil;readonly bool[] before=new bool[26];readonly long[] repeatAt=new long[26];long next;
  public double LeftX,LeftY,RightX,RightY;public bool SuppressLeftStick;public static bool Blocked;
+ public static event Action<int>? Pressed;
  static double Norm(int v){double d=v/32767.0;return Math.Abs(d)<.2?0:d;}
  public Gamepad(){try{try{SDL_SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS","1");}catch(EntryPointNotFoundException){}ready=SDL_Init(0x00002000);}catch(DllNotFoundException){}catch(BadImageFormatException){}}
  public bool ComboHeld()=>ready&&pad!=IntPtr.Zero&&SDL_GetGamepadButton(pad,PadButton.Back)&&SDL_GetGamepadButton(pad,PadButton.Start);
@@ -39,6 +40,8 @@ public sealed class Gamepad:IDisposable{
   if(active){LeftX=Norm(SDL_GetGamepadAxis(pad,0));LeftY=Norm(SDL_GetGamepadAxis(pad,1));RightX=Norm(SDL_GetGamepadAxis(pad,2));RightY=Norm(SDL_GetGamepadAxis(pad,3));}
   long now=Environment.TickCount64;
   if(active&&now>=next&&!SuppressLeftStick){int x=SDL_GetGamepadAxis(pad,0),y=SDL_GetGamepadAxis(pad,1);int dir=Math.Abs(x)>Math.Abs(y)?(x>12000?PadButton.DpadRight:x< -12000?PadButton.DpadLeft:-1):(y>12000?PadButton.DpadDown:y< -12000?PadButton.DpadUp:-1);if(dir>=0){pressed.Add(dir);next=now+180;}}
-  if(active){int rightY=SDL_GetGamepadAxis(pad,3);if(rightY < -12000)pressed.Add(PadButton.ScrollUp);else if(rightY > 12000)pressed.Add(PadButton.ScrollDown);}return pressed;}
+  if(active){int rightY=SDL_GetGamepadAxis(pad,3);if(rightY < -12000)pressed.Add(PadButton.ScrollUp);else if(rightY > 12000)pressed.Add(PadButton.ScrollDown);}
+  if(Pressed!=null&&pressed.Count>0){foreach(var code in pressed.ToArray()){try{Pressed.Invoke(code);}catch{}}}
+  return pressed;}
  public void Dispose(){if(!ready)return;if(pad!=IntPtr.Zero)SDL_CloseGamepad(pad);SDL_Quit();ready=false;}
 }
