@@ -5,13 +5,14 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class Recorder{
- sealed class Settings{public int Minutes{get;set;}public string Pipeline{get;set;}="";public int Fps{get;set;}=30;}
+ sealed class Settings{public int Minutes{get;set;}public string Pipeline{get;set;}="";public int Fps{get;set;}=30;public bool Audio{get;set;}=true;}
  sealed record Pipe(string Name,string Pre,string Filter,string Encoder);
  const int Segment=4;
  static readonly string SettingsFile=Path.Combine(Library.Root,"recorder.json");
  static readonly string Sessions=Path.Combine(Library.Root,"recordings");
  static Settings settings=Load();
  static Process? process;
+ static AudioFeed? feed;
  static string app="";
  static DispatcherTimer? timer;
  static DateTime failedAt=DateTime.MinValue;
@@ -20,6 +21,7 @@ public static class Recorder{
  public static int Minutes{get=>settings.Minutes;set{settings.Minutes=value;Save();}}
  public static int Fps=>settings.Fps==60?60:30;
  public static void ToggleFps(){settings.Fps=Fps==60?30:60;Save();}
+ public static bool Audio{get=>settings.Audio;set{settings.Audio=value;Save();}}
  public static string PipelineName=>settings.Pipeline;
  public static bool Recording{get{try{return process!=null&&!process.HasExited;}catch{return false;}}}
  public static bool Ready=>Clips.HasFfmpeg&&settings.Pipeline.Length>0;
@@ -59,9 +61,11 @@ public static class Recorder{
    new("gdi-mf","",gdi,mf)
   };
  }
- static string Args(Pipe pipe){
+ static string Args(Pipe pipe,AudioFeed? audio=null){
   int gop=Fps*Segment;
-  return "-hide_banner -loglevel error -y "+pipe.Pre+" "+pipe.Filter+" "+pipe.Encoder+" -g "+gop+" -keyint_min "+gop+" -an";
+  string input=audio!=null?audio.Input:"";
+  string sound=audio!=null?"-c:a aac -b:a 160k":"-an";
+  return "-hide_banner -loglevel error -y "+pipe.Pre+" "+input+" "+pipe.Filter+" "+pipe.Encoder+" -g "+gop+" -keyint_min "+gop+" "+sound;
  }
  static async Task<bool> Test(Pipe pipe){
   var file=Path.Combine(Path.GetTempPath(),"sc_rec_test.mp4");
@@ -112,12 +116,18 @@ public static class Recorder{
    }
   }catch{}
  }
+ static void DropFeed(){
+  var audio=feed;
+  feed=null;
+  try{audio?.Dispose();}catch{}
+ }
  static void Tick(){
   try{
    var raw=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0);
    string running=raw is int value&&value!=0?value.ToString():"";
    if(process!=null&&process.HasExited){
     process=null;
+    DropFeed();
     failedAt=DateTime.Now;
     if(running.Length>0)restarts++;
    }
@@ -131,6 +141,7 @@ public static class Recorder{
  static void StartRecording(string appId){
   var pipe=All().FirstOrDefault(item=>item.Name==settings.Pipeline);
   if(pipe==null)return;
+  AudioFeed? audio=null;
   try{
    Directory.CreateDirectory(Sessions);
    foreach(var old in Directory.GetDirectories(Sessions).OrderByDescending(Directory.GetCreationTime).Skip(2)){
@@ -139,22 +150,29 @@ public static class Recorder{
    var dir=Path.Combine(Sessions,"bg_"+appId+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss"));
    Directory.CreateDirectory(dir);
    int window=Math.Max(10,Minutes*60/Segment);
-   var args=Args(pipe)+" -f dash -seg_duration "+Segment+" -use_template 1 -use_timeline 0 -window_size "+window+" -extra_window_size 3 session.mpd";
+   if(settings.Audio)audio=AudioFeed.TryCreate();
+   var args=Args(pipe,audio)+" -f dash -seg_duration "+Segment+" -use_template 1 -use_timeline 0 -window_size "+window+" -extra_window_size 3 session.mpd";
    var info=new ProcessStartInfo(Clips.Ffmpeg,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=dir};
    var started=Process.Start(info);
-   if(started==null)return;
+   if(started==null){try{audio?.Dispose();}catch{}return;}
    try{started.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
    _=started.StandardOutput.ReadToEndAsync();
    _=started.StandardError.ReadToEndAsync();
    process=started;
+   feed=audio;
    app=appId;
-  }catch{failedAt=DateTime.Now;}
+  }catch{
+   try{audio?.Dispose();}catch{}
+   failedAt=DateTime.Now;
+  }
  }
  static void StopNow(){
   var target=process;
+  var audio=feed;
   process=null;
+  feed=null;
   app="";
-  if(target==null)return;
+  if(target==null){try{audio?.Dispose();}catch{}return;}
   Task.Run(()=>{
    try{
     if(!target.HasExited){
@@ -162,7 +180,10 @@ public static class Recorder{
      if(!target.WaitForExit(6000))target.Kill(true);
     }
    }catch{}
-   finally{try{target.Dispose();}catch{}}
+   finally{
+    try{audio?.Dispose();}catch{}
+    try{target.Dispose();}catch{}
+   }
   });
  }
  public static void Shutdown(){
@@ -174,5 +195,6 @@ public static class Recorder{
     if(!target.WaitForExit(4000))target.Kill(true);
    }
   }catch{}
+  DropFeed();
  }
 }
