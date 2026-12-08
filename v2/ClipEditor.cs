@@ -17,7 +17,7 @@ public sealed class ClipEditor:Grid{
  public static event Action? Requested;
  public static void Request()=>Requested?.Invoke();
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(16)};
- readonly TextBlock message=new(){FontSize=24,Foreground=Ui.B("#FFE08A"),Margin=new Thickness(80,130,80,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
+ readonly TextBlock message=new(){FontSize=24,Foreground=Ui.B("#FFE08A"),Margin=new Thickness(80,130,80,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,TextWrapping=TextWrapping.Wrap,MaxWidth=1760};
  readonly TextBlock info=new(){FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Margin=new Thickness(210,935,0,0),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
  readonly WrapPanel hint=new(){VerticalAlignment=VerticalAlignment.Center};
  readonly StackPanel listPanel=new(){Margin=new Thickness(80,190,0,0),Width=1700,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left};
@@ -124,7 +124,7 @@ public sealed class ClipEditor:Grid{
   }catch{items=new List<Recording>();}
   selected=0;
   armedIndex=-1;
-  message.Text=items.Count==0?"Записей не найдено. Включите запись игры в Steam → Настройки → Запись игры.":"";
+  message.Text=items.Count==0?"Записей не найдено. "+Recorder.Status+" Записи Steam появляются, если включить их в Steam → Настройки → Запись игры.":"";
   if(mode==1)Show();
  }
  void CloseAll(){
