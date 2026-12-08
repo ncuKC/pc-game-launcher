@@ -15,7 +15,7 @@ public static class Recorder{
  static Settings settings=Load();
  static Process? process;
  static AudioFeed? feed;
- static string app="";
+ static string app="",sessionDir="";
  static DispatcherTimer? timer;
  static DateTime failedAt=DateTime.MinValue,startedAt=DateTime.MinValue;
  static int restarts;
@@ -140,6 +140,18 @@ public static class Recorder{
   feed=null;
   try{audio?.Dispose();}catch{}
  }
+ static bool HasChunks(){
+  try{return sessionDir.Length>0&&Directory.Exists(sessionDir)&&Directory.GetFiles(sessionDir,"chunk-*.m4s").Length>0;}catch{return true;}
+ }
+ static AudioFeed? MakeAudio(){
+  if(!settings.Audio||audioBroken)return null;
+  try{return AudioFeed.TryCreate();}
+  catch(Exception ex){
+   audioBroken=true;
+   Log("модуль звука недоступен, запись будет без звука: "+ex.GetType().Name+": "+ex.Message);
+   return null;
+  }
+ }
  static void Tick(){
   try{
    var raw=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0);
@@ -160,6 +172,13 @@ public static class Recorder{
      Log("звук отключён до перезапуска лаунчера, пробую без звука");
     }else if(running.Length>0)restarts++;
     usedAudio=false;
+   }else if(process!=null&&usedAudio&&(DateTime.Now-startedAt).TotalSeconds>30&&!HasChunks()){
+    Log("ffmpeg работает больше 30 с, но запись не появилась; отключаю звук");
+    audioBroken=true;
+    usedAudio=false;
+    try{process.Kill(true);}catch{}
+    StopNow();
+    failedAt=DateTime.Now.AddSeconds(-15);
    }
    if(Minutes==0||running.Length==0||running!=app){
     if(process!=null)StopNow();
@@ -180,7 +199,7 @@ public static class Recorder{
    var dir=Path.Combine(Sessions,"bg_"+appId+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss"));
    Directory.CreateDirectory(dir);
    int window=Math.Max(10,Minutes*60/Segment);
-   if(settings.Audio&&!audioBroken)audio=AudioFeed.TryCreate();
+   audio=MakeAudio();
    var args=Args(pipe,audio)+" -f dash -seg_duration "+Segment+" -use_template 1 -use_timeline 0 -window_size "+window+" -extra_window_size 3 session.mpd";
    var info=new ProcessStartInfo(Clips.Ffmpeg,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=dir};
    lock(errors)errors.Clear();
@@ -197,12 +216,13 @@ public static class Recorder{
    feed=audio;
    usedAudio=audio!=null;
    startedAt=DateTime.Now;
+   sessionDir=dir;
    app=appId;
    Log("старт записи: игра "+appId+", кодек "+pipe.Name+", звук "+(audio!=null?"да":"нет")+"\n"+args);
   }catch(Exception ex){
    try{audio?.Dispose();}catch{}
    failedAt=DateTime.Now;
-   Log("ошибка запуска записи: "+ex.Message);
+   Log("ошибка запуска записи: "+ex.GetType().Name+": "+ex.Message);
   }
  }
  static void StopNow(){
