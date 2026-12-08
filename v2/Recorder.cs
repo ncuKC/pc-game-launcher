@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
@@ -10,13 +11,15 @@ public static class Recorder{
  const int Segment=4;
  static readonly string SettingsFile=Path.Combine(Library.Root,"recorder.json");
  static readonly string Sessions=Path.Combine(Library.Root,"recordings");
+ static readonly StringBuilder errors=new();
  static Settings settings=Load();
  static Process? process;
  static AudioFeed? feed;
  static string app="";
  static DispatcherTimer? timer;
- static DateTime failedAt=DateTime.MinValue;
+ static DateTime failedAt=DateTime.MinValue,startedAt=DateTime.MinValue;
  static int restarts;
+ static bool usedAudio,audioBroken;
  public static string Problem="";
  public static int Minutes{get=>settings.Minutes;set{settings.Minutes=value;Save();}}
  public static int Fps=>settings.Fps==60?60:30;
@@ -26,6 +29,22 @@ public static class Recorder{
  public static bool Recording{get{try{return process!=null&&!process.HasExited;}catch{return false;}}}
  public static bool Ready=>Clips.HasFfmpeg&&settings.Pipeline.Length>0;
  public static int NextMinutes()=>Minutes switch{0=>10,10=>20,20=>30,30=>60,_=>0};
+ public static string Status{
+  get{
+   if(Minutes==0)return "Фоновая запись лаунчера выключена (Меню → Запись и клипы).";
+   if(!Ready)return "Фоновая запись включена, но кодек ещё не подобран: выключите и включите её заново.";
+   if(Recording)return "Фоновая запись идёт прямо сейчас: первые кусоки появятся через несколько секунд.";
+   return "Фоновая запись лаунчера включена, но сейчас не идёт: она начинается вместе с игрой из Steam."+(audioBroken?" Звук отключён из-за ошибки (см. recorder.log).":"")+" Если игра запущена, а записи нет, см. файл recorder.log в папке данных лаунчера.";
+  }
+ }
+ static void Log(string text){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   var file=Path.Combine(Library.Root,"recorder.log");
+   if(File.Exists(file)&&new FileInfo(file).Length>120000)File.Delete(file);
+   File.AppendAllText(file,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"  "+text+"\n");
+  }catch{}
+ }
  static Settings Load(){
   try{if(File.Exists(SettingsFile))return JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsFile))??new Settings();}catch{}
   return new Settings();
@@ -126,17 +145,28 @@ public static class Recorder{
    var raw=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0);
    string running=raw is int value&&value!=0?value.ToString():"";
    if(process!=null&&process.HasExited){
+    int code=0;
+    try{code=process.ExitCode;}catch{}
+    double lived=(DateTime.Now-startedAt).TotalSeconds;
+    string tail;
+    lock(errors)tail=errors.ToString().Trim();
+    Log("ffmpeg завершился через "+(int)lived+" с, код "+code+(tail.Length>0?"\n"+tail:""));
     process=null;
     DropFeed();
     failedAt=DateTime.Now;
-    if(running.Length>0)restarts++;
+    if(usedAudio&&lived<30&&running.Length>0){
+     audioBroken=true;
+     failedAt=DateTime.Now.AddSeconds(-15);
+     Log("звук отключён до перезапуска лаунчера, пробую без звука");
+    }else if(running.Length>0)restarts++;
+    usedAudio=false;
    }
    if(Minutes==0||running.Length==0||running!=app){
     if(process!=null)StopNow();
    }
    if(running.Length==0)restarts=0;
    if(Minutes>0&&running.Length>0&&process==null&&Ready&&restarts<=3&&(DateTime.Now-failedAt).TotalSeconds>20)StartRecording(running);
-  }catch{}
+  }catch(Exception ex){Log("ошибка Tick: "+ex.Message);}
  }
  static void StartRecording(string appId){
   var pipe=All().FirstOrDefault(item=>item.Name==settings.Pipeline);
@@ -150,20 +180,29 @@ public static class Recorder{
    var dir=Path.Combine(Sessions,"bg_"+appId+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss"));
    Directory.CreateDirectory(dir);
    int window=Math.Max(10,Minutes*60/Segment);
-   if(settings.Audio)audio=AudioFeed.TryCreate();
+   if(settings.Audio&&!audioBroken)audio=AudioFeed.TryCreate();
    var args=Args(pipe,audio)+" -f dash -seg_duration "+Segment+" -use_template 1 -use_timeline 0 -window_size "+window+" -extra_window_size 3 session.mpd";
    var info=new ProcessStartInfo(Clips.Ffmpeg,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=dir};
+   lock(errors)errors.Clear();
    var started=Process.Start(info);
-   if(started==null){try{audio?.Dispose();}catch{}return;}
+   if(started==null){try{audio?.Dispose();}catch{}Log("не удалось запустить ffmpeg");return;}
    try{started.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
    _=started.StandardOutput.ReadToEndAsync();
-   _=started.StandardError.ReadToEndAsync();
+   started.ErrorDataReceived+=(_,e)=>{
+    if(e.Data==null)return;
+    lock(errors){if(errors.Length<4000)errors.AppendLine(e.Data);}
+   };
+   started.BeginErrorReadLine();
    process=started;
    feed=audio;
+   usedAudio=audio!=null;
+   startedAt=DateTime.Now;
    app=appId;
-  }catch{
+   Log("старт записи: игра "+appId+", кодек "+pipe.Name+", звук "+(audio!=null?"да":"нет")+"\n"+args);
+  }catch(Exception ex){
    try{audio?.Dispose();}catch{}
    failedAt=DateTime.Now;
+   Log("ошибка запуска записи: "+ex.Message);
   }
  }
  static void StopNow(){
