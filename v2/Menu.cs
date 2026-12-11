@@ -54,6 +54,8 @@ public sealed class SideMenu:Border{
  Entry account=new();
  Entry record=new();
  Entry quality=new();
+ Entry remote=new();
+ Entry resetRemote=new();
  Entry stLauncher=new();
  Entry stSteam=new();
  Entry stClips=new();
@@ -157,7 +159,7 @@ public sealed class SideMenu:Border{
    var (linked,_,count)=Accounts.SteamStatus();
    return linked?"Вы вошли, игр в аккаунте: "+count+".":"Вход не выполнен.";
   });
-  Sub("Лаунчер","\ue713","app","Автозапуск, обновления и перезапуск самого лаунчера.",null);
+  Sub("Лаунчер","\ue713","app","Автозапуск, удалённое управление с телефона, обновления и перезапуск самого лаунчера.",null);
   Sub("Питание","\ue7e8","power","Перезагрузка и выключение компьютера.",null);
   Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;},"Полностью закрыть лаунчер. Фоновая запись остановится.");
   Begin("rec");
@@ -190,6 +192,13 @@ public sealed class SideMenu:Border{
   Back();
   Begin("app");
   autostart=Add("","\ue713",ToggleAutostart,"Запускать лаунчер вместе с Windows.",false,"Автозапуск Windows");
+  remote=Add("","\ue717",ToggleRemote,"Телефон в той же Wi‑Fi сети сможет работать как пульт: кнопки геймпада, ход загрузок игр и выключение ПК. Адрес постоянный: открыть его можно без нового QR-кода. Пульт запускается вместе с лаунчером, пока включён.",false,"Удалённое управление");
+  Add("Показать QR-код пульта","\ue71b",()=>{
+   close();
+   RemoteQr.Request();
+   return Task.CompletedTask;
+  },"Показать на экране QR-код и адрес пульта. Сканировать нужно один раз: дальше адрес остаётся тем же (если у ПК не поменялся IP в сети).");
+  resetRemote=Add("Сбросить адрес пульта","\ue72c",ResetRemote,"Создать новый адрес пульта. Старые закладки на телефоне перестанут работать. Нужно, если адрес узнал кто-то лишний.",true);
   Add("Проверить и обновить лаунчер","\ue896",Install,"Проверить новую версию лаунчера и установить её. Если запущена игра, установку нужно повторить после её закрытия.");
   Add("Перезапустить лаунчер","\ue117",()=>{
    try{
@@ -211,6 +220,7 @@ public sealed class SideMenu:Border{
   RefreshAutostart();
   RefreshAccount();
   RefreshRecord();
+  RefreshRemote();
  }
  void Begin(string name){
   build=name;
@@ -352,6 +362,7 @@ public sealed class SideMenu:Border{
   RefreshAutostart();
   RefreshAccount();
   RefreshRecord();
+  RefreshRemote();
   RefreshUpdate();
   updateTimer.Start();
   Highlight(true);
@@ -424,6 +435,31 @@ public sealed class SideMenu:Border{
  }
  void RefreshAutostart(){
   autostart.Label.Text="Автозапуск Windows: "+(AutostartOn()?"включён":"выключен");
+ }
+ void RefreshRemote(){
+  remote.Label.Text="Удалённое управление: "+(Remote.Enabled?"включено":"выключено");
+ }
+ Task ToggleRemote(){
+  Remote.Enabled=!Remote.Enabled;
+  RefreshRemote();
+  status.Text=Remote.Enabled
+   ?(Remote.Running?"Пульт включён. Адрес: "+Remote.Url:"Не удалось запустить пульт: порты заняты.")
+   :"Пульт выключен.";
+  return Task.CompletedTask;
+ }
+ Task ResetRemote(){
+  if(armed==resetRemote&&(DateTime.Now-armedAt).TotalSeconds<5){
+   ResetPower();
+   Remote.ResetToken();
+   status.Text="Адрес пульта изменён. Покажите QR-код заново.";
+   return Task.CompletedTask;
+  }
+  ResetPower();
+  armed=resetRemote;
+  armedAt=DateTime.Now;
+  resetRemote.Label.Text="Подтвердите: сбросить адрес";
+  status.Text="Нажмите ещё раз в течение 5 секунд. Старые закладки на телефоне перестанут работать.";
+  return Task.CompletedTask;
  }
  void RefreshAccount(){
   var (linked,_,count)=Accounts.SteamStatus();
