@@ -100,12 +100,18 @@ public static class Program{
    Environment.Exit(1);
   };
   var window=new MainWindow();
-  window.Closed+=(_,_)=>{Recorder.Shutdown();MarkClean();};
+  window.Closed+=(_,_)=>{Recorder.Shutdown();try{Remote.Stop();}catch{}MarkClean();};
   window.Loaded+=(_,_)=>{
-   try{if(window.Content is Grid shell)shell.Children.Add(new ClipEditor());}catch{}
+   try{
+    if(window.Content is Grid shell){
+     shell.Children.Add(new ClipEditor());
+     shell.Children.Add(new RemoteQr());
+    }
+   }catch{}
    try{NewsStyle.Attach(window);}catch{}
    HookGrace(window);
    try{Recorder.Init();}catch{}
+   try{Remote.Init();}catch{}
    if(!Crashed)return;
    try{new RestartNotice().Show();}catch{}
   };
