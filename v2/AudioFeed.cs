@@ -13,7 +13,7 @@ public sealed class AudioFeed:IDisposable{
  readonly Queue<byte[]> queue=new();
  volatile bool stop,connected;
  readonly Thread worker;
- public string Input=>"-thread_queue_size 1024 -f "+format+" -ar "+rate+" -ac "+channels+" -i \"\\\\.\\pipe\\"+name+"\"";
+ public string Input=>"-f "+format+" -ar "+rate+" -ac "+channels+" -i \"\\\\.\\pipe\\"+name+"\"";
  AudioFeed(WasapiLoopbackCapture capture,string format){
   this.capture=capture;
   this.format=format;
