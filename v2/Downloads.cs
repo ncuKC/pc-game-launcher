@@ -6,6 +6,8 @@ public static class Downloads{
  static long lastNet;
  static DateTime lastNetAt=DateTime.MinValue;
  static readonly Dictionary<string,double> Accrued=new();
+ public static List<DownloadInfo> Latest=new();
+ public static DateTime LatestAt=DateTime.MinValue;
  static Dictionary<string,string> Fields(string text){
   var map=new Dictionary<string,string>();
   foreach(var line in text.Split('\n')){
@@ -76,6 +78,8 @@ public static class Downloads{
    int percent=item.Total>0?(int)Math.Clamp(estimate*100/item.Total,0,99):-1;
    result.Add(new DownloadInfo(item.Id,item.Paused?item.Name+" (на паузе)":item.Name,percent,item.Paused?0:speed,(long)estimate,item.Total));
   }
+  Latest=result;
+  LatestAt=DateTime.Now;
   return result;
  }
 }

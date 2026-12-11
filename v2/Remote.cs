@@ -126,16 +126,18 @@ public static class Remote{
   using(client){
    try{
     if(!Local((client.Client.RemoteEndPoint as IPEndPoint)?.Address))return;
-    client.ReceiveTimeout=5000;
     client.SendTimeout=10000;
     var stream=client.GetStream();
     var buffer=new byte[8192];
     int total=0;
     string request="";
+    using var wait=CancellationTokenSource.CreateLinkedTokenSource(token);
+    wait.CancelAfter(5000);
     while(total<buffer.Length){
-     int read=await stream.ReadAsync(buffer,total,buffer.Length-total,token);
+     int read=await stream.ReadAsync(buffer,total,buffer.Length-total,wait.Token);
      if(read<=0)break;
      total+=read;
+     if(buffer[0]==0x16)return;
      request=Encoding.ASCII.GetString(buffer,0,total);
      if(request.Contains("\r\n\r\n"))break;
     }
@@ -202,49 +204,71 @@ public static class Remote{
   string game="";
   if(running!=0)game=Art.Names.TryGetValue(running.ToString(),out var known)?known:"Игра "+running;
   var list=new List<object>();
-  try{
-   foreach(var folder in SteamUninstall.Folders()){
-    string[] files;
-    try{files=Directory.GetFiles(folder,"appmanifest_*.acf");}catch{continue;}
-    foreach(var manifest in files){
-     try{
-      string text;
-      using(var stream=new FileStream(manifest,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
-      using(var reader=new StreamReader(stream))text=reader.ReadToEnd();
-      var map=Fields(text);
-      long flags=Number(map,"StateFlags");
-      if((flags&ActiveFlags)==0)continue;
-      long size=Number(map,"BytesToDownload"),done=Number(map,"BytesDownloaded");
-      list.Add(new{name=map.TryGetValue("name",out var title)?title:"?",percent=size>0?(int)Math.Clamp(done*100/size,0,99):-1,paused=(flags&512)!=0,done,total=size});
-     }catch{}
-    }
+  double speed=0;
+  if((DateTime.Now-Downloads.LatestAt).TotalSeconds<8){
+   foreach(var item in Downloads.Latest.ToList()){
+    list.Add(new{name=item.Name,percent=item.Percent,paused=false,done=item.Done,total=item.Total});
+    speed=Math.Max(speed,item.Speed);
    }
-  }catch{}
-  return new{game,downloads=list,speed=(long)NetSpeed()};
+  }else{
+   speed=NetSpeed();
+   try{
+    foreach(var folder in SteamUninstall.Folders()){
+     string[] files;
+     try{files=Directory.GetFiles(folder,"appmanifest_*.acf");}catch{continue;}
+     foreach(var manifest in files){
+      try{
+       string text;
+       using(var stream=new FileStream(manifest,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+       using(var reader=new StreamReader(stream))text=reader.ReadToEnd();
+       var map=Fields(text);
+       long flags=Number(map,"StateFlags");
+       if((flags&ActiveFlags)==0)continue;
+       long size=Number(map,"BytesToDownload"),done=Number(map,"BytesDownloaded");
+       list.Add(new{name=map.TryGetValue("name",out var title)?title:"?",percent=size>0?(int)Math.Clamp(done*100/size,0,99):-1,paused=(flags&512)!=0,done,total=size});
+      }catch{}
+     }
+    }
+   }catch{}
+  }
+  return new{game,downloads=list,speed=(long)speed};
  }
  const string Page="""
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0f15"><title>Пульт</title>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Пульт"><meta name="theme-color" content="#0b0f15"><title>Пульт</title>
 <style>
-body{margin:0;font-family:Segoe UI,Roboto,sans-serif;background:#0b0f15;color:#fff;-webkit-user-select:none;user-select:none;touch-action:manipulation}
-.wrap{max-width:480px;margin:auto;padding:14px}
-.card{background:#1a2430;border-radius:16px;padding:14px;margin-bottom:12px}
-.row{display:flex;gap:10px;margin:8px 0}
-.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0}
-button{flex:1;padding:18px 0;font-size:20px;border:0;border-radius:14px;background:#2a3a4c;color:#fff}
+*{-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0f15;color:#fff;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.wrap{max-width:520px;margin:auto;padding:12px}
+.card{background:#141c26;border-radius:20px;padding:14px;margin-bottom:12px}
+button{border:0;background:#2a3a4c;color:#fff;font-family:inherit}
 button:active{background:#66C0F4;color:#0b0f15}
-.a{background:#3a8f4f}.b{background:#a33b3b}.x{background:#2f6fb0}.y{background:#a58a22}.danger{background:#7a2a2a}
+.shoulders{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-bottom:16px}
+.shoulders button{padding:14px 0;font-size:18px;border-radius:12px}
+.deck{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:center}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.g3 button{aspect-ratio:1;padding:0;font-size:26px}
+.dpad button{border-radius:16px}
+.face button{border-radius:50%;font-size:24px;font-weight:700}
+.a{background:#3a8f4f}.b{background:#b04040}.x{background:#2f6fb0}.y{background:#a58a22}
+.mid{display:flex;gap:10px;justify-content:center;margin-top:16px}
+.mid button{flex:0 1 160px;padding:14px 0;font-size:17px;border-radius:24px}
+.row{display:flex;gap:10px;margin:8px 0}
+.row button{flex:1;padding:16px 0;font-size:18px;border-radius:14px}
+.danger{background:#7a2a2a}
 .muted{color:#9fb3c8;font-size:15px;margin-top:4px}
 .bar{height:8px;border-radius:4px;background:#33445a;margin:6px 0}
 .bar div{height:8px;border-radius:4px;background:#66C0F4}
 .dl{margin:10px 0}
 </style></head><body><div class="wrap">
-<div class="card"><div id="st" class="muted">Подключение…</div><div id="game"></div><div id="dl"></div></div>
 <div class="card">
-<div class="row"><button data-c="9">LB</button><button data-c="103">LT</button><button data-c="104">RT</button><button data-c="10">RB</button></div>
-<div class="pad"><span></span><button data-c="11" data-r="1">▲</button><span></span><button data-c="13" data-r="1">◄</button><button data-c="0" class="a">A</button><button data-c="14" data-r="1">►</button><span></span><button data-c="12" data-r="1">▼</button><span></span></div>
-<div class="row"><button data-c="2" class="x">X</button><button data-c="3" class="y">Y</button><button data-c="1" class="b">B</button></div>
-<div class="row"><button data-c="4">Back</button><button data-c="6">≡ Меню</button></div>
+<div class="shoulders"><button data-c="103">LT</button><button data-c="9">LB</button><button data-c="10">RB</button><button data-c="104">RT</button></div>
+<div class="deck">
+<div class="g3 dpad"><span></span><button data-c="11" data-r="1">▲</button><span></span><button data-c="13" data-r="1">◄</button><span></span><button data-c="14" data-r="1">►</button><span></span><button data-c="12" data-r="1">▼</button><span></span></div>
+<div class="g3 face"><span></span><button data-c="3" class="y">Y</button><span></span><button data-c="2" class="x">X</button><span></span><button data-c="1" class="b">B</button><span></span><button data-c="0" class="a">A</button><span></span></div>
 </div>
+<div class="mid"><button data-c="4">Back</button><button data-c="6">≡ Меню</button></div>
+</div>
+<div class="card"><div id="st" class="muted">Подключение…</div><div id="game"></div><div id="dl"></div></div>
 <div class="card"><div class="row"><button onclick="power('restart')">Перезагрузить ПК</button><button class="danger" onclick="power('shutdown')">Выключить ПК</button></div>
 <div class="muted">Действие начнётся через 10 секунд, её можно отменить.</div>
 <div class="row"><button onclick="power('cancel')">Отменить выключение</button></div></div>

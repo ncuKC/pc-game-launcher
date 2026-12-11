@@ -64,10 +64,13 @@ public sealed class ClipShare:IDisposable{
     var buffer=new byte[4096];
     int total=0;
     string request="";
+    using var wait=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+    wait.CancelAfter(5000);
     while(total<buffer.Length){
-     int read=await stream.ReadAsync(buffer,total,buffer.Length-total,stop.Token);
+     int read=await stream.ReadAsync(buffer,total,buffer.Length-total,wait.Token);
      if(read<=0)break;
      total+=read;
+     if(buffer[0]==0x16)return;
      request=Encoding.ASCII.GetString(buffer,0,total);
      if(request.Contains("\r\n\r\n"))break;
     }
