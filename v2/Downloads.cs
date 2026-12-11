@@ -1,13 +1,29 @@
 using System.Net.NetworkInformation;
+using System.Text.Json;
 namespace ConsoleLauncher;
 public sealed record DownloadInfo(string Id,string Name,int Percent,double Speed,long Done=0,long Total=0);
 public static class Downloads{
  const long ActiveFlags=256|512|1024|262144|524288|1048576|2097152|4194304;
+ static readonly string StateFile=Path.Combine(Library.Root,"downloads_progress.json");
  static long lastNet;
- static DateTime lastNetAt=DateTime.MinValue;
+ static DateTime lastNetAt=DateTime.MinValue,savedAt=DateTime.MinValue;
  static readonly Dictionary<string,double> Accrued=new();
  public static List<DownloadInfo> Latest=new();
  public static DateTime LatestAt=DateTime.MinValue;
+ static Downloads(){
+  try{
+   if(File.Exists(StateFile)){
+    var saved=JsonSerializer.Deserialize<Dictionary<string,double>>(File.ReadAllText(StateFile));
+    if(saved!=null)foreach(var pair in saved)Accrued[pair.Key]=pair.Value;
+   }
+  }catch{}
+ }
+ static void SaveState(){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   File.WriteAllText(StateFile,JsonSerializer.Serialize(Accrued));
+  }catch{}
+ }
  static Dictionary<string,string> Fields(string text){
   var map=new Dictionary<string,string>();
   foreach(var line in text.Split('\n')){
@@ -67,16 +83,23 @@ public static class Downloads{
    }
   }catch{}
   var ids=raws.Select(item=>item.Id).ToHashSet();
-  foreach(var key in Accrued.Keys.ToList())if(!ids.Contains(key))Accrued.Remove(key);
+  bool changed=false;
+  foreach(var key in Accrued.Keys.ToList()){
+   if(!ids.Contains(key)){Accrued.Remove(key);changed=true;}
+  }
   int running=raws.Count(item=>!item.Paused);
   var result=new List<DownloadInfo>();
   foreach(var item in raws){
-   Accrued.TryAdd(item.Id,0);
-   if(!item.Paused&&running>0)Accrued[item.Id]+=delta/running;
+   if(!Accrued.ContainsKey(item.Id)){Accrued[item.Id]=0;changed=true;}
+   if(!item.Paused&&running>0&&delta>0){Accrued[item.Id]+=delta/running;changed=true;}
    double estimate=Math.Max(item.Done,Accrued[item.Id]);
    if(item.Total>0)estimate=Math.Min(estimate,item.Total*0.99);
    int percent=item.Total>0?(int)Math.Clamp(estimate*100/item.Total,0,99):-1;
    result.Add(new DownloadInfo(item.Id,item.Paused?item.Name+" (на паузе)":item.Name,percent,item.Paused?0:speed,(long)estimate,item.Total));
+  }
+  if(changed&&(DateTime.Now-savedAt).TotalSeconds>5){
+   SaveState();
+   savedAt=DateTime.Now;
   }
   Latest=result;
   LatestAt=DateTime.Now;
