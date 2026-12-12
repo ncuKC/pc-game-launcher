@@ -15,13 +15,13 @@ public static class PadMouse{
  [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")] static extern bool SpiSet(uint action,uint param,IntPtr value,uint flags);
  const uint LeftDown=0x0002,LeftUp=0x0004,Wheel=0x0800,Move=0x0001;
  const uint GetVanish=0x1020,SetVanish=0x1021;
- const ushort Up=0x0001,Down=0x0002,Left=0x0004,Right=0x0008,BtnA=0x1000,BtnB=0x2000,BtnX=0x4000,BtnY=0x8000;
+ const ushort Up=0x0001,Down=0x0002,Left=0x0004,Right=0x0008,BtnA=0x1000,BtnB=0x2000,BtnX=0x4000,BtnY=0x8000,BtnLb=0x0100,BtnRb=0x0200,BtnBack=0x0020;
  const double Speed=1100;
  static DispatcherTimer? timer;
  static Func<bool>? stay;
  static DateTime until,last;
  static ushort previous;
- static bool held,vanishSaved;
+ static bool held,vanishSaved,browserKeys;
  static int vanishWas;
  static double fx,fy,wheel;
  public static bool Active=>stay!=null;
@@ -44,9 +44,16 @@ public static class PadMouse{
   keybd_event(key,0,2,UIntPtr.Zero);
   Jiggle();
  }
- public static void Start(Func<bool> keep,int seconds,int centerX,int centerY){
+ static void Combo(byte key){
+  keybd_event(0x12,0,0,UIntPtr.Zero);
+  keybd_event(key,0,0,UIntPtr.Zero);
+  keybd_event(key,0,2,UIntPtr.Zero);
+  keybd_event(0x12,0,2,UIntPtr.Zero);
+ }
+ public static void Start(Func<bool> keep,int seconds,int centerX,int centerY,bool browser=false){
   Stop();
   stay=keep;
+  browserKeys=browser;
   until=DateTime.Now.AddSeconds(seconds);
   last=DateTime.Now;
   previous=0xFFFF;
@@ -77,6 +84,7 @@ public static class PadMouse{
    vanishSaved=false;
   }
   stay=null;
+  browserKeys=false;
   timer?.Stop();
  }
  static void StopWhy(string reason){
@@ -133,6 +141,11 @@ public static class PadMouse{
   if((pressed&Down)!=0)Tap(0x28);
   if((pressed&Left)!=0)Tap(0x25);
   if((pressed&Right)!=0)Tap(0x27);
+  if(browserKeys){
+   if((pressed&BtnLb)!=0)Combo(0x25);
+   if((pressed&BtnRb)!=0)Combo(0x27);
+   if((pressed&BtnBack)!=0){previous=buttons;Combo(0x73);return;}
+  }
   if((pressed&BtnY)!=0){previous=buttons;StopWhy("нажата Y");return;}
   previous=buttons;
  }

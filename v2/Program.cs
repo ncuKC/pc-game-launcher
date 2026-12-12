@@ -112,6 +112,7 @@ public static class Program{
    HookGrace(window);
    try{Recorder.Init();}catch{}
    try{Remote.Init();}catch{}
+   try{BrowserPad.Init();}catch{}
    if(!Crashed)return;
    try{new RestartNotice().Show();}catch{}
   };
