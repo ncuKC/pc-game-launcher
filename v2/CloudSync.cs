@@ -28,6 +28,7 @@ public static class CloudSync{
  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
  const long BusyFlags=256|512|1024|262144|524288|1048576|2097152|4194304;
  public static Action<int>? Extend;
+ public static Action? Release;
  static IntPtr pointed;
  sealed class Keeper:IDisposable{
   readonly CancellationTokenSource source=new();
@@ -115,6 +116,11 @@ public static class CloudSync{
    }
   }catch{}
   pointed=IntPtr.Zero;
+ }
+ static void MinimizeSteam(){
+  try{
+   foreach(var window in SteamWindows())ShowWindow(window,6);
+  }catch{}
  }
  static string? DownloadStarted(string id){
   try{
@@ -295,32 +301,42 @@ public static class CloudSync{
   }
   return true;
  }
- static async Task<bool> ConfirmUpdate(string id){
-  Log("обновление "+id+": игра уже установлена, статус "+Flags(id)+", прошу Steam проверить файлы");
-  var baseline=new HashSet<IntPtr>(SteamWindows());
-  Open("steam://validate/"+id);
+ static async Task<bool> WaitBusy(string id,int halfSeconds){
   DateTime? busyAt=null;
-  for(int i=0;i<40;i++){
+  for(int i=0;i<halfSeconds;i++){
    await Task.Delay(500);
+   MinimizeSteam();
    long flags=Flags(id);
-   if((flags&BusyFlags)!=0){
+   if((flags&BusyFlags)!=0||DownloadStarted(id)!=null){
     busyAt??=DateTime.Now;
-    if((DateTime.Now-busyAt.Value).TotalSeconds>=3){
-     Log("обновление "+id+": Steam занят игрой, статус "+flags);
-     break;
+    if((DateTime.Now-busyAt.Value).TotalSeconds>=1.5){
+     Log("обновление "+id+": загрузка началась, статус "+flags);
+     return true;
     }
    }
   }
-  if(busyAt==null)Log("обновление "+id+": Steam не начал загрузку за 20 с (возможно, обновлений нет)");
-  HideDialogs(baseline);
+  return false;
+ }
+ static async Task<bool> ConfirmUpdate(string id){
+  Log("обновление "+id+": игра уже установлена, статус "+Flags(id)+", нажимаю «Обновить» в Steam");
+  Open("steam://run/"+id);
+  bool started=await WaitBusy(id,24);
+  if(!started){
+   Log("обновление "+id+": загрузка не началась, пробую проверку файлов");
+   Open("steam://validate/"+id);
+   started=await WaitBusy(id,24);
+  }
+  if(!started)Log("обновление "+id+": Steam не начал загрузку (возможно, обновлений нет)");
+  MinimizeSteam();
+  try{Release?.Invoke();}catch{}
   return true;
  }
  public static async Task<bool> ConfirmInstall(string id){
-  using var away=Away();
   Log("установка "+id+": старт");
+  if((Flags(id)&4)!=0)return await ConfirmUpdate(id);
+  using var away=Away();
   pointed=IntPtr.Zero;
   if(SteamUninstall.ManifestExists(id)){
-   if((Flags(id)&4)!=0)return await ConfirmUpdate(id);
    if(SteamUninstall.CleanStale(id))return true;
    if(SteamUninstall.ManifestExists(id))return true;
    await Task.Delay(700);

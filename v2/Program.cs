@@ -75,6 +75,9 @@ public static class Program{
      if(field.GetValue(window) is DateTime current&&target>current)field.SetValue(window,target);
     }catch{}
    }));
+   CloudSync.Release=()=>window.Dispatcher.BeginInvoke(new Action(()=>{
+    try{field.SetValue(window,DateTime.MinValue);}catch{}
+   }));
   }catch{}
  }
  [STAThread]
