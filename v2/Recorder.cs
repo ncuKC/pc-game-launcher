@@ -17,7 +17,7 @@ public static class Recorder{
  static AudioFeed? feed;
  static string app="",sessionDir="";
  static DispatcherTimer? timer;
- static DateTime failedAt=DateTime.MinValue,startedAt=DateTime.MinValue;
+ static DateTime failedAt=DateTime.MinValue,startedAt=DateTime.MinValue,statsAt=DateTime.MaxValue;
  static int restarts;
  static bool usedAudio,audioBroken;
  public static string Problem="";
@@ -84,7 +84,7 @@ public static class Recorder{
   int gop=Fps*Segment;
   string input=audio!=null?audio.Input:"";
   string sound=audio!=null?"-c:a aac -b:a 160k":"-an";
-  return "-hide_banner -loglevel error -y "+pipe.Pre+" "+input+" "+pipe.Filter+" "+pipe.Encoder+" -g "+gop+" -keyint_min "+gop+" "+sound;
+  return "-hide_banner -loglevel warning -y "+pipe.Pre+" "+input+" "+pipe.Filter+" "+pipe.Encoder+" -g "+gop+" -keyint_min "+gop+" "+sound;
  }
  static async Task<bool> Test(Pipe pipe){
   var file=Path.Combine(Path.GetTempPath(),"sc_rec_test.mp4");
@@ -145,12 +145,29 @@ public static class Recorder{
  }
  static AudioFeed? MakeAudio(){
   if(!settings.Audio||audioBroken)return null;
-  try{return AudioFeed.TryCreate();}
-  catch(Exception ex){
+  try{
+   var audio=AudioFeed.TryCreate();
+   if(audio==null){Log("звук: не удалось открыть устройство вывода или формат не поддерживается");return null;}
+   Log("звук: устройство «"+audio.Device+"», "+audio.Description);
+   return audio;
+  }catch(Exception ex){
    audioBroken=true;
    Log("модуль звука недоступен, запись будет без звука: "+ex.GetType().Name+": "+ex.Message);
    return null;
   }
+ }
+ static void LogStats(){
+  try{
+   var audio=feed;
+   if(audio!=null){
+    string verdict=audio.Peak<0.001?" — тишина: игра, возможно, выводит звук на другое устройство":"";
+    Log("звук через "+(int)(DateTime.Now-startedAt).TotalSeconds+" с: канал "+(audio.Connected?"подключён":"НЕ подключён")+", пришло "+(audio.Real/1048576.0).ToString("0.0")+" МБ, пик "+audio.Peak.ToString("0.000")+verdict);
+   }
+   if(Directory.Exists(sessionDir)){
+    var names=Directory.GetFiles(sessionDir).Select(path=>Path.GetFileName(path)+" ("+new FileInfo(path).Length/1024+" КБ)").Take(14);
+    Log("файлы сессии: "+string.Join("; ",names));
+   }
+  }catch{}
  }
  static void Tick(){
   try{
@@ -174,11 +191,18 @@ public static class Recorder{
     usedAudio=false;
    }else if(process!=null&&usedAudio&&(DateTime.Now-startedAt).TotalSeconds>30&&!HasChunks()){
     Log("ffmpeg работает больше 30 с, но запись не появилась; отключаю звук");
+    LogStats();
     audioBroken=true;
     usedAudio=false;
     try{process.Kill(true);}catch{}
     StopNow();
     failedAt=DateTime.Now.AddSeconds(-15);
+   }else if(process!=null&&DateTime.Now>=statsAt){
+    statsAt=DateTime.MaxValue;
+    LogStats();
+    string tail;
+    lock(errors)tail=errors.ToString().Trim();
+    if(tail.Length>0)Log("ffmpeg сообщает:\n"+tail);
    }
    if(Minutes==0||running.Length==0||running!=app){
     if(process!=null)StopNow();
@@ -216,6 +240,7 @@ public static class Recorder{
    feed=audio;
    usedAudio=audio!=null;
    startedAt=DateTime.Now;
+   statsAt=DateTime.Now.AddSeconds(25);
    sessionDir=dir;
    app=appId;
    Log("старт записи: игра "+appId+", кодек "+pipe.Name+", звук "+(audio!=null?"да":"нет")+"\n"+args);
@@ -231,6 +256,7 @@ public static class Recorder{
   process=null;
   feed=null;
   app="";
+  statsAt=DateTime.MaxValue;
   if(target==null){try{audio?.Dispose();}catch{}return;}
   Task.Run(()=>{
    try{
