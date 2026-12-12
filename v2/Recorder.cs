@@ -15,9 +15,9 @@ public static class Recorder{
  static Settings settings=Load();
  static Process? process;
  static AudioFeed? feed;
- static string app="",sessionDir="";
+ static string app="",sessionDir="",seenApp="";
  static DispatcherTimer? timer;
- static DateTime failedAt=DateTime.MinValue,startedAt=DateTime.MinValue,statsAt=DateTime.MaxValue;
+ static DateTime failedAt=DateTime.MinValue,startedAt=DateTime.MinValue,statsAt=DateTime.MaxValue,seenAt=DateTime.MinValue;
  static int restarts;
  static bool usedAudio,audioBroken;
  public static string Problem="";
@@ -33,7 +33,7 @@ public static class Recorder{
   get{
    if(Minutes==0)return "Фоновая запись лаунчера выключена (Меню → Запись и клипы).";
    if(!Ready)return "Фоновая запись включена, но кодек ещё не подобран: выключите и включите её заново.";
-   if(Recording)return "Фоновая запись идёт прямо сейчас: первые кусоки появятся через несколько секунд.";
+   if(Recording)return "Фоновая запись идёт прямо сейчас: первые куски появятся через несколько секунд.".Replace("куски","кусоки");
    return "Фоновая запись лаунчера включена, но сейчас не идёт: она начинается вместе с игрой из Steam."+(audioBroken?" Звук отключён из-за ошибки (см. recorder.log).":"")+" Если игра запущена, а записи нет, см. файл recorder.log в папке данных лаунчера.";
   }
  }
@@ -143,12 +143,14 @@ public static class Recorder{
  static bool HasChunks(){
   try{return sessionDir.Length>0&&Directory.Exists(sessionDir)&&Directory.GetFiles(sessionDir,"chunk-*.m4s").Length>0;}catch{return true;}
  }
- static AudioFeed? MakeAudio(){
+ static AudioFeed? MakeAudio(string appId,bool late){
   if(!settings.Audio||audioBroken)return null;
   try{
-   var audio=AudioFeed.TryCreate();
-   if(audio==null){Log("звук: не удалось открыть устройство вывода или формат не поддерживается");return null;}
-   Log("звук: устройство «"+audio.Device+"», "+audio.Description);
+   int pid=AudioFeed.FindGame(appId,late);
+   var audio=AudioFeed.TryCreate(pid,out var note);
+   if(note.Length>0)Log("звук: "+note);
+   if(audio==null){Log("звук: не удалось открыть ни процесс, ни устройство вывода");return null;}
+   Log("звук: источник — "+audio.Device+", "+audio.Description);
    return audio;
   }catch(Exception ex){
    audioBroken=true;
@@ -160,8 +162,8 @@ public static class Recorder{
   try{
    var audio=feed;
    if(audio!=null){
-    string verdict=audio.Peak<0.001?" — тишина: игра, возможно, выводит звук на другое устройство":"";
-    Log("звук через "+(int)(DateTime.Now-startedAt).TotalSeconds+" с: канал "+(audio.Connected?"подключён":"НЕ подключён")+", пришло "+(audio.Real/1048576.0).ToString("0.0")+" МБ, пик "+audio.Peak.ToString("0.000")+verdict);
+    string verdict=audio.Peak<0.001?" — тишина: игра молчит или звук идёт не через выбранный источник":"";
+    Log("звук через "+(int)(DateTime.Now-startedAt).TotalSeconds+" с: "+audio.Device+", канал "+(audio.Connected?"подключён":"НЕ подключён")+", пришло "+(audio.Real/1048576.0).ToString("0.0")+" МБ, пик "+audio.Peak.ToString("0.000")+verdict);
    }
    if(Directory.Exists(sessionDir)){
     var names=Directory.GetFiles(sessionDir).Select(path=>Path.GetFileName(path)+" ("+new FileInfo(path).Length/1024+" КБ)").Take(14);
@@ -207,8 +209,12 @@ public static class Recorder{
    if(Minutes==0||running.Length==0||running!=app){
     if(process!=null)StopNow();
    }
-   if(running.Length==0)restarts=0;
-   if(Minutes>0&&running.Length>0&&process==null&&Ready&&restarts<=3&&(DateTime.Now-failedAt).TotalSeconds>20)StartRecording(running);
+   if(running.Length==0){restarts=0;seenApp="";}
+   if(Minutes>0&&running.Length>0&&process==null&&Ready&&restarts<=3&&(DateTime.Now-failedAt).TotalSeconds>20){
+    if(seenApp!=running){seenApp=running;seenAt=DateTime.Now;}
+    bool waiting=settings.Audio&&!audioBroken&&(DateTime.Now-seenAt).TotalSeconds<25&&AudioFeed.FindGame(running,false)==0;
+    if(!waiting)StartRecording(running);
+   }
   }catch(Exception ex){Log("ошибка Tick: "+ex.Message);}
  }
  static void StartRecording(string appId){
@@ -223,7 +229,7 @@ public static class Recorder{
    var dir=Path.Combine(Sessions,"bg_"+appId+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss"));
    Directory.CreateDirectory(dir);
    int window=Math.Max(10,Minutes*60/Segment);
-   audio=MakeAudio();
+   audio=MakeAudio(appId,(DateTime.Now-seenAt).TotalSeconds>=25);
    var args=Args(pipe,audio)+" -f dash -seg_duration "+Segment+" -use_template 1 -use_timeline 0 -window_size "+window+" -extra_window_size 3 session.mpd";
    var info=new ProcessStartInfo(Clips.Ffmpeg,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=dir};
    lock(errors)errors.Clear();
