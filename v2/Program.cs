@@ -114,6 +114,7 @@ public static class Program{
    }catch{}
    try{NewsStyle.Attach(window);}catch{}
    HookGrace(window);
+   try{PlayRefresh.Attach(window);}catch{}
    try{Recorder.Init();}catch{}
    try{Remote.Init();}catch{}
    try{BrowserPad.Init();}catch{}
