@@ -26,6 +26,7 @@ public static class CloudSync{
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,StringBuilder text,int count);
  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from,uint to,bool attach);
  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ const long BusyFlags=256|512|1024|262144|524288|1048576|2097152|4194304;
  public static Action<int>? Extend;
  static IntPtr pointed;
  sealed class Keeper:IDisposable{
@@ -131,6 +132,22 @@ public static class CloudSync{
    }
   }catch{}
   return null;
+ }
+ static long Flags(string id){
+  try{
+   foreach(var folder in SteamUninstall.Folders()){
+    var manifest=Path.Combine(folder,"appmanifest_"+id+".acf");
+    if(!File.Exists(manifest))continue;
+    string text;
+    using(var stream=new FileStream(manifest,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+    using(var reader=new StreamReader(stream))text=reader.ReadToEnd();
+    foreach(var line in text.Split('\n')){
+     var parts=line.Split('"');
+     if(parts.Length>=4&&parts[1]=="StateFlags"&&long.TryParse(parts[3],out var flags))return flags;
+    }
+   }
+  }catch{}
+  return 0;
  }
  static long RunningApp(){
   try{return Convert.ToInt64(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam","RunningAppID",0));}catch{return 0;}
@@ -278,11 +295,32 @@ public static class CloudSync{
   }
   return true;
  }
+ static async Task<bool> ConfirmUpdate(string id){
+  Log("обновление "+id+": игра уже установлена, статус "+Flags(id)+", прошу Steam проверить файлы");
+  var baseline=new HashSet<IntPtr>(SteamWindows());
+  Open("steam://validate/"+id);
+  DateTime? busyAt=null;
+  for(int i=0;i<40;i++){
+   await Task.Delay(500);
+   long flags=Flags(id);
+   if((flags&BusyFlags)!=0){
+    busyAt??=DateTime.Now;
+    if((DateTime.Now-busyAt.Value).TotalSeconds>=3){
+     Log("обновление "+id+": Steam занят игрой, статус "+flags);
+     break;
+    }
+   }
+  }
+  if(busyAt==null)Log("обновление "+id+": Steam не начал загрузку за 20 с (возможно, обновлений нет)");
+  HideDialogs(baseline);
+  return true;
+ }
  public static async Task<bool> ConfirmInstall(string id){
   using var away=Away();
   Log("установка "+id+": старт");
   pointed=IntPtr.Zero;
   if(SteamUninstall.ManifestExists(id)){
+   if((Flags(id)&4)!=0)return await ConfirmUpdate(id);
    if(SteamUninstall.CleanStale(id))return true;
    if(SteamUninstall.ManifestExists(id))return true;
    await Task.Delay(700);
