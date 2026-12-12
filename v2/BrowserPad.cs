@@ -11,9 +11,10 @@ public static class BrowserPad{
  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
  static readonly HashSet<string> Names=new(StringComparer.OrdinalIgnoreCase){"chrome","msedge","firefox","opera","brave","vivaldi","iexplore","browser","yandex","waterfox","librewolf","zen","arc","chromium"};
  static DispatcherTimer? timer;
- static IntPtr controlled,suppressed;
+ static IntPtr controlled,suppressed,checkedWindow;
+ static bool checkedBrowser;
  public static void Init(){
-  timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(700)};
+  timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1.5)};
   timer.Tick+=(_,_)=>Tick();
   timer.Start();
  }
@@ -36,13 +37,18 @@ public static class BrowserPad{
     controlled=IntPtr.Zero;
    }
    if(window==suppressed)return;
-   var name=ProcessName(window);
-   if(name==null||!Names.Contains(name))return;
+   if(window!=checkedWindow){
+    var name=ProcessName(window);
+    checkedWindow=window;
+    checkedBrowser=name!=null&&Names.Contains(name);
+    if(!checkedBrowser)return;
+    CloudSync.Log("браузер в фокусе ("+name+"): контроллер работает как мышь");
+   }
+   if(!checkedBrowser)return;
    if(!GetWindowRect(window,out var rect))return;
    int cx=(rect.Left+rect.Right)/2,cy=(rect.Top+rect.Bottom)/2;
    controlled=window;
    var handle=window;
-   CloudSync.Log("браузер в фокусе ("+name+"): контроллер работает как мышь");
    PadMouse.Start(()=>GetForegroundWindow()==handle&&IsWindow(handle),21600,cx,cy,true);
   }catch{}
  }
