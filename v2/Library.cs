@@ -4,6 +4,7 @@ namespace ConsoleLauncher;
 public sealed record Game(string Id,string Name,bool Installed,long LastPlayed,string Store="Steam",string Launch="",string Args="",string Dir="",string Watch="");
 public static class Library{
  public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PCGameLauncher");
+ public static event Action<string>? Launching;
  static Library(){
   Migrate();
  }
@@ -141,5 +142,6 @@ public static class Library{
    Directory.CreateDirectory(Root);
    File.WriteAllText(file,JsonSerializer.Serialize(map));
   }catch{}
+  try{Launching?.Invoke(id);}catch{}
  }
 }

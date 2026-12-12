@@ -106,6 +106,7 @@ public static class Program{
     if(window.Content is Grid shell){
      shell.Children.Add(new ClipEditor());
      shell.Children.Add(new RemoteQr());
+     shell.Children.Add(new LaunchAnim());
     }
    }catch{}
    try{NewsStyle.Attach(window);}catch{}
