@@ -7,7 +7,7 @@ using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class Recorder{
  sealed class Settings{public int Minutes{get;set;}public string Pipeline{get;set;}="";public int Fps{get;set;}=30;public bool Audio{get;set;}=true;}
- sealed record Pipe(string Name,string Pre,string Filter,string Encoder);
+ sealed record Pipe(string Name,string Pre,string Filter,string Encoder,bool Complex=true);
  const int Segment=4;
  static readonly string SettingsFile=Path.Combine(Library.Root,"recorder.json");
  static readonly string Sessions=Path.Combine(Library.Root,"recordings");
@@ -33,7 +33,7 @@ public static class Recorder{
   get{
    if(Minutes==0)return "Фоновая запись лаунчера выключена (Меню → Запись и клипы).";
    if(!Ready)return "Фоновая запись включена, но кодек ещё не подобран: выключите и включите её заново.";
-   if(Recording)return "Фоновая запись идёт прямо сейчас: первые куски появятся через несколько секунд.".Replace("куски","кусоки");
+   if(Recording)return "Фоновая запись идёт прямо сейчас: первые кусочки появятся через несколько секунд.";
    return "Фоновая запись лаунчера включена, но сейчас не идёт: она начинается вместе с игрой из Steam."+(audioBroken?" Звук отключён из-за ошибки (см. recorder.log).":"")+" Если игра запущена, а записи нет, см. файл recorder.log в папке данных лаунчера.";
   }
  }
@@ -59,8 +59,8 @@ public static class Recorder{
   int fps=Fps;
   string rate=fps==60?"18M":"12M";
   string dda="ddagrab=0:framerate="+fps+":draw_mouse=0";
-  string hw="-filter_complex \""+dda+"\"";
-  string sw="-filter_complex \""+dda+",hwdownload,format=bgra,scale=-2:'min(1080,ih)',format=nv12\"";
+  string hw="-filter_complex \""+dda+"[v]\"";
+  string sw="-filter_complex \""+dda+",hwdownload,format=bgra,scale=-2:'min(1080,ih)',format=nv12[v]\"";
   string gdi="-f gdigrab -framerate "+fps+" -draw_mouse 0 -i desktop -vf \"scale=-2:'min(1080,ih)',format=nv12\"";
   string nv="-c:v h264_nvenc -preset p4 -rc cbr -b:v "+rate;
   string amf="-c:v h264_amf -quality speed -rc cbr -b:v "+rate;
@@ -74,17 +74,21 @@ public static class Recorder{
    new("amf",dx,sw,amf),
    new("qsv",dx,sw,qsv),
    new("mf",dx,sw,mf),
-   new("gdi-nvenc","",gdi,nv),
-   new("gdi-amf","",gdi,amf),
-   new("gdi-qsv","",gdi,qsv),
-   new("gdi-mf","",gdi,mf)
+   new("gdi-nvenc","",gdi,nv,false),
+   new("gdi-amf","",gdi,amf,false),
+   new("gdi-qsv","",gdi,qsv,false),
+   new("gdi-mf","",gdi,mf,false)
   };
+ }
+ static string Maps(Pipe pipe,bool audio){
+  string video=pipe.Complex?"-map \"[v]\"":(audio?"-map 1:v:0":"-map 0:v:0");
+  return audio?video+" -map 0:a:0":video;
  }
  static string Args(Pipe pipe,AudioFeed? audio=null){
   int gop=Fps*Segment;
   string input=audio!=null?audio.Input:"";
   string sound=audio!=null?"-c:a aac -b:a 160k":"-an";
-  return "-hide_banner -loglevel warning -y "+pipe.Pre+" "+input+" "+pipe.Filter+" "+pipe.Encoder+" -g "+gop+" -keyint_min "+gop+" "+sound;
+  return "-hide_banner -loglevel warning -y "+pipe.Pre+" "+input+" "+pipe.Filter+" "+Maps(pipe,audio!=null)+" "+pipe.Encoder+" -g "+gop+" -keyint_min "+gop+" "+sound;
  }
  static async Task<bool> Test(Pipe pipe){
   var file=Path.Combine(Path.GetTempPath(),"sc_rec_test.mp4");
@@ -166,6 +170,9 @@ public static class Recorder{
     Log("звук через "+(int)(DateTime.Now-startedAt).TotalSeconds+" с: "+audio.Device+", канал "+(audio.Connected?"подключён":"НЕ подключён")+", пришло "+(audio.Real/1048576.0).ToString("0.0")+" МБ, пик "+audio.Peak.ToString("0.000")+verdict);
    }
    if(Directory.Exists(sessionDir)){
+    int video=Directory.GetFiles(sessionDir,"chunk-stream0-*.m4s").Length;
+    int sound=Directory.GetFiles(sessionDir,"chunk-stream1-*.m4s").Length;
+    Log("кусочков видео: "+video+", кусочков звука: "+sound+(usedAudio&&sound==0?" — звуковой дорожки в записи нет":""));
     var names=Directory.GetFiles(sessionDir).Select(path=>Path.GetFileName(path)+" ("+new FileInfo(path).Length/1024+" КБ)").Take(14);
     Log("файлы сессии: "+string.Join("; ",names));
    }
