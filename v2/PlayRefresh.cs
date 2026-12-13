@@ -9,6 +9,7 @@ public static class PlayRefresh{
  static bool busy;
  public static void Attach(MainWindow window){
   try{if(window.Content is Grid shell)shell.Children.Add(new SaverDownload(window));}catch{}
+  try{DownloadView.Attach(window);}catch{}
   var instance=BindingFlags.NonPublic|BindingFlags.Instance;
   var statics=BindingFlags.NonPublic|BindingFlags.Static;
   var type=typeof(MainWindow);
