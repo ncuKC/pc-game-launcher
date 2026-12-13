@@ -8,6 +8,7 @@ public static class PlayRefresh{
  static readonly List<DateTime> due=new();
  static bool busy;
  public static void Attach(MainWindow window){
+  try{if(window.Content is Grid shell)shell.Children.Add(new SaverDownload(window));}catch{}
   var instance=BindingFlags.NonPublic|BindingFlags.Instance;
   var statics=BindingFlags.NonPublic|BindingFlags.Static;
   var type=typeof(MainWindow);
