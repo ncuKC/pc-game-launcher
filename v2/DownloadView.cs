@@ -16,12 +16,14 @@ public static class DownloadView{
    try{
     expanded.SetValue(window,true);
     if(text.GetValue(window) is TextBlock title){
+     title.FontSize=17;
      title.TextWrapping=TextWrapping.Wrap;
      title.TextTrimming=TextTrimming.None;
     }
     if(list.GetValue(window) is StackPanel panel){
      foreach(var child in panel.Children){
       if(child is TextBlock block){
+       block.FontSize=16;
        block.TextWrapping=TextWrapping.Wrap;
        block.TextTrimming=TextTrimming.None;
       }

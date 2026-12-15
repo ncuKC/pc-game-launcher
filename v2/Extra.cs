@@ -257,6 +257,13 @@ public static class Extra{
   if(gigabytes>=1)return gigabytes.ToString("0.#")+" ГБ";
   return (value/1048576.0).ToString("0")+" МБ";
  }
+ static int? Shared(string id){
+  try{
+   if((DateTime.Now-Downloads.LatestAt).TotalSeconds>15)return null;
+   var item=Downloads.Latest.FirstOrDefault(entry=>entry.Id==id);
+   return item!=null&&item.Percent>=0?item.Percent:null;
+  }catch{return null;}
+ }
  public static LocalInfo? Local(string id){
   try{
    var file=Manifest(id);
@@ -275,16 +282,16 @@ public static class Extra{
    int progress=-1;
    bool update=false;
    if((flags&512)!=0){
-    int value=toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0;
-    progress=toDownload>0?value:-1;
-    state="Обновление на паузе"+(toDownload>0?": "+value+"%":"");
+    int value=Shared(id)??(toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0);
+    progress=toDownload>0||Shared(id)!=null?value:-1;
+    state="Обновление на паузе"+(progress>=0?": "+value+"%":"");
     tone="#FFB347";
     update=true;
    }
    else if((flags&(256|1024|262144|524288|1048576))!=0){
-    int value=toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0;
-    progress=toDownload>0?value:-1;
-    state="Обновление"+(toDownload>0?": "+value+"%":"");
+    int value=Shared(id)??(toDownload>0?(int)Math.Min(100,downloaded*100/toDownload):0);
+    progress=toDownload>0||Shared(id)!=null?value:-1;
+    state="Обновление"+(progress>=0?": "+value+"%":"");
     tone="#66C0F4";
    }
    else if((flags&(2097152|4194304))!=0){state="Установка обновления";tone="#66C0F4";}
