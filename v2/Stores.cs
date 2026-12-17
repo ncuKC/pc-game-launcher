@@ -108,6 +108,10 @@ public static class Stores{
  }
  public static void Start(Game game){
   try{
+   if(!game.Installed){
+    StoreClient.Open(game);
+    return;
+   }
    var info=new ProcessStartInfo(game.Launch){UseShellExecute=true};
    if(game.Args.Length>0)info.Arguments=game.Args;
    if(game.Dir.Length>0&&Directory.Exists(game.Dir))info.WorkingDirectory=game.Dir;

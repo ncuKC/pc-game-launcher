@@ -127,7 +127,16 @@ public static class Library{
   foreach(var item in steamGames)Art.Names[item.Id]=item.Name;
   foreach(var item in extra)Art.Names[item.Id]=item.Name;
   var others=extra.Select(item=>item with{LastPlayed=Math.Max(item.LastPlayed,played.TryGetValue(item.Id,out var lastStamp)?lastStamp:0)});
-  return steamGames.Concat(others)
+  var haveIds=extra.Select(item=>item.Id).ToHashSet();
+  var storeOwned=new List<Game>();
+  try{
+   foreach(var item in StoreAccounts.Get()){
+    if(haveIds.Contains(item.Id)||!haveIds.Add(item.Id))continue;
+    Art.Names[item.Id]=item.Name;
+    storeOwned.Add(new Game(item.Id,item.Name,false,0,item.Store,item.Launch));
+   }
+  }catch{}
+  return steamGames.Concat(others).Concat(storeOwned)
    .OrderByDescending(item=>item.LastPlayed)
    .ThenBy(item=>item.Name)
    .ToList();
@@ -135,6 +144,7 @@ public static class Library{
  public static void RecordPlayed(string id){
   try{
    if(id.Length>0&&id.All(char.IsDigit)&&!IsInstalled(id))return;
+   if(id.Length>0&&!id.All(char.IsDigit)&&!Stores.Known.Any(item=>item.Id==id))return;
    var file=Path.Combine(Root,"last_played.json");
    var map=new Dictionary<string,long>();
    if(File.Exists(file))map=JsonSerializer.Deserialize<Dictionary<string,long>>(File.ReadAllText(file))??new Dictionary<string,long>();
