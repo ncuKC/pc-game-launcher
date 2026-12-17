@@ -17,6 +17,8 @@ public sealed class WebPage:Grid{
  const string ImportPath="/my/games/?tab=all";
  const string ApiHost="https://api.steampowered.com/";
  const string StoreLogin="https://login.steampowered.com/jwt/refresh?redir="+"https%3A%2F%2Fstore.steampowered.com%2F";
+ const string EpicLogin="https://www.epicgames.com/id/login?redirectUrl="+"https%3A%2F%2Fwww.epicgames.com%2Fid%2Fapi%2Fredirect%3FclientId%3D34a02cf8f4414e29b15921876da36f9a%26responseType%3Dcode";
+ const string GogStart="https://www.gog.com/account";
  const double Zoom=1.6;
  const double CursorSpeed=1000;
  const double ScrollSpeed=1400;
@@ -147,16 +149,43 @@ public sealed class WebPage:Grid{
  await window.__importScan(why+' '+window.__ssrWhy());
 })();
 """;
+ const string EpicScript="""
+(()=>{
+ try{
+  const t=document.body?document.body.innerText:'';
+  if(t&&t.indexOf('authorizationCode')>=0)chrome.webview.postMessage('E:'+t);
+ }catch(e){}
+})();
+""";
+ const string GogScript="""
+(async()=>{
+ if(window.__gogRun)return;
+ window.__gogRun=true;
+ try{
+  const all=[];
+  let page=1,pages=1;
+  do{
+   const r=await fetch('/account/getFilteredProducts?hiddenFlag=0&mediaType=1&page='+page+'&sortBy=title',{credentials:'include',headers:{'Accept':'application/json'}});
+   if(!r.ok){window.__gogRun=false;return;}
+   const j=await r.json();
+   pages=j.totalPages||1;
+   for(const p of (j.products||[]))all.push({id:p.id,title:p.title});
+   page++;
+  }while(page<=pages&&page<=80);
+  chrome.webview.postMessage('G:'+JSON.stringify(all));
+ }catch(e){window.__gogRun=false;}
+})();
+""";
  WebView2? view;
  bool ready,importing,stickActive,hot,placed;
  int streak,lastCode,attempt;
  double px,py,vw=1200,vh=700,wheelAcc,hold;
- string capNote="",apiNote="";
+ string capNote="",apiNote="",storeMode="";
  DateTime lastAt=DateTime.MinValue,lastTick=DateTime.Now;
  readonly List<string> seen=new();
  readonly HashSet<string> tried=new();
  readonly DispatcherTimer stickTimer=new(){Interval=TimeSpan.FromMilliseconds(16)};
- readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+ readonly TextBlock note=new(){Text="Загрузка страницы…",FontSize=32,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap,MaxWidth=1100,TextAlignment=TextAlignment.Center};
  readonly WrapPanel hintPanel=new(){VerticalAlignment=VerticalAlignment.Center};
  readonly ScaleTransform hintScale=new(1,1);
  readonly Border hintBar=new(){Background=Ui.B("#E6000000"),Padding=new Thickness(40,10,40,10),HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -180,6 +209,10 @@ public sealed class WebPage:Grid{
   stickTimer.Tick+=(_,_)=>Poll();
   Accounts.SteamRequested+=()=>Dispatcher.BeginInvoke(new Action(SignIn));
   Accounts.SteamSignOutRequested+=()=>Dispatcher.BeginInvoke(new Action(SignOut));
+  Accounts.EpicRequested+=()=>Dispatcher.BeginInvoke(new Action(()=>StoreSignIn("epic")));
+  Accounts.GogRequested+=()=>Dispatcher.BeginInvoke(new Action(()=>StoreSignIn("gog")));
+  Accounts.EpicSignOutRequested+=()=>Dispatcher.BeginInvoke(new Action(()=>StoreSignOut("epic")));
+  Accounts.GogSignOutRequested+=()=>Dispatcher.BeginInvoke(new Action(()=>StoreSignOut("gog")));
   OwnedSync.Requested+=()=>Dispatcher.BeginInvoke(new Action(QuickSync));
  }
  void ShowHints(){
@@ -287,6 +320,7 @@ public sealed class WebPage:Grid{
  }
  public void SignIn(){
   if(IsOpen)return;
+  storeMode="";
   importing=true;
   attempt=0;
   capNote="";
@@ -294,6 +328,32 @@ public sealed class WebPage:Grid{
   seen.Clear();
   tried.Clear();
   Open("https://steamcommunity.com"+ImportPath);
+ }
+ void StoreSignIn(string mode){
+  if(IsOpen)return;
+  importing=false;
+  storeMode=mode;
+  Open(mode=="epic"?EpicLogin:GogStart);
+ }
+ async void StoreSignOut(string mode){
+  if(IsOpen)return;
+  var was=Visibility;
+  Visibility=Visibility.Visible;
+  note.Visibility=Visibility.Collapsed;
+  try{
+   await Setup();
+   var manager=view!.CoreWebView2.CookieManager;
+   var cookies=await manager.GetCookiesAsync(null);
+   foreach(var cookie in cookies){
+    var domain=(cookie.Domain??"").ToLowerInvariant();
+    if(mode=="epic"?domain.Contains("epicgames"):domain.Contains("gog.com"))manager.DeleteCookie(cookie);
+   }
+  }catch{}
+  Visibility=was;
+  if(mode=="epic")Accounts.ClearEpic();
+  else Accounts.ClearGog();
+  StoreAccounts.Clear(mode);
+  SignedOut?.Invoke();
  }
  async void QuickSync(){
   if(IsOpen)return;
@@ -319,15 +379,47 @@ public sealed class WebPage:Grid{
   Accounts.ClearSteam();
   SignedOut?.Invoke();
  }
+ void StorePage(CoreWebView2 core){
+  if(!Uri.TryCreate(core.Source,UriKind.Absolute,out var uri))return;
+  if(storeMode=="epic"&&uri.Host=="www.epicgames.com"&&uri.AbsolutePath.StartsWith("/id/api/redirect"))_=core.ExecuteScriptAsync(EpicScript);
+  else if(storeMode=="gog"&&uri.Host=="www.gog.com")_=core.ExecuteScriptAsync(GogScript);
+ }
  void Navigated(CoreWebView2 core){
-  note.Visibility=Visibility.Collapsed;
+  note.Visibility=storeMode=="epic"&&note.Text.StartsWith("Загружаю")?Visibility.Visible:Visibility.Collapsed;
   if(view!=null&&Math.Abs(view.ZoomFactor-Zoom)>0.01)view.ZoomFactor=Zoom;
   Measure();
   _=Task.Delay(900).ContinueWith(_=>Dispatcher.BeginInvoke(new Action(Measure)));
+  if(storeMode.Length>0){StorePage(core);return;}
   if(!importing)return;
   if(!Uri.TryCreate(core.Source,UriKind.Absolute,out var uri))return;
   if(uri.Host!="steamcommunity.com"||!uri.AbsolutePath.Contains("/games"))return;
   _=core.ExecuteScriptAsync(ImportScript);
+ }
+ void FinishGog(string json){
+  if(storeMode!="gog")return;
+  int count=StoreAccounts.ImportGog(json);
+  storeMode="";
+  if(count>0)Accounts.MarkGog(count);
+  Close();
+  SignedOut?.Invoke();
+ }
+ async void FinishEpic(string text){
+  if(storeMode!="epic")return;
+  storeMode="epic-busy";
+  note.Text="Загружаю библиотеку Epic Games…";
+  note.Visibility=Visibility.Visible;
+  var (count,reason)=(0,"");
+  try{(count,reason)=await StoreAccounts.ImportEpic(text);}catch(Exception ex){reason=ex.Message;}
+  if(count>0){
+   Accounts.MarkEpic(count);
+   storeMode="";
+   Close();
+   SignedOut?.Invoke();
+   return;
+  }
+  storeMode="";
+  note.Text="Не удалось получить библиотеку Epic Games: "+reason+". Нажмите B, чтобы закрыть.";
+  note.Visibility=Visibility.Visible;
  }
  async void FinishCount(int count){
   if(!importing)return;
@@ -420,6 +512,8 @@ public sealed class WebPage:Grid{
   if(text=="close")Close();
   else if(text=="H:1")hot=true;
   else if(text=="H:0")hot=false;
+  else if(text.StartsWith("E:"))FinishEpic(text.Substring(2));
+  else if(text.StartsWith("G:"))FinishGog(text.Substring(2));
   else if(text.StartsWith("T:")&&importing)ImportApi(text.Substring(2));
   else if(text.StartsWith("J:")&&importing){
    int count=OwnedGames.ImportJson(text.Substring(2));
@@ -478,6 +572,7 @@ public sealed class WebPage:Grid{
   if(!IsOpen)return;
   IsOpen=false;
   importing=false;
+  storeMode="";
   stickActive=false;
   stickTimer.Stop();
   Visibility=Visibility.Collapsed;
