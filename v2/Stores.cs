@@ -6,12 +6,15 @@ namespace ConsoleLauncher;
 public static class Stores{
  public static readonly string OwnDir=Path.Combine(Library.Root,"Own");
  public static readonly ConcurrentDictionary<string,string> ArtPath=new();
+ public static List<Game> Known=new();
  static string Safe(string text)=>new string(text.Select(c=>char.IsLetterOrDigit(c)?c:'_').ToArray());
  public static List<Game> Scan(){
   var list=new List<Game>();
   try{list.AddRange(Epic());}catch{}
   try{list.AddRange(Gog());}catch{}
   try{list.AddRange(Own());}catch{}
+  Known=list;
+  try{StoreInfo.Prefetch(list);}catch{}
   return list;
  }
  static List<Game> Epic(){

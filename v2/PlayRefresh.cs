@@ -10,6 +10,8 @@ public static class PlayRefresh{
  public static void Attach(MainWindow window){
   try{if(window.Content is Grid shell)shell.Children.Add(new SaverDownload(window));}catch{}
   try{DownloadView.Attach(window);}catch{}
+  try{StorePlay.Init();}catch{}
+  try{StoreDetails.Attach(window);}catch{}
   var instance=BindingFlags.NonPublic|BindingFlags.Instance;
   var statics=BindingFlags.NonPublic|BindingFlags.Static;
   var type=typeof(MainWindow);
