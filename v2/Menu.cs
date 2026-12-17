@@ -52,6 +52,8 @@ public sealed class SideMenu:Border{
  readonly DispatcherTimer updateTimer=new(){Interval=TimeSpan.FromMilliseconds(250)};
  Entry autostart=new();
  Entry account=new();
+ Entry epicAccount=new();
+ Entry gogAccount=new();
  Entry record=new();
  Entry quality=new();
  Entry remote=new();
@@ -159,6 +161,14 @@ public sealed class SideMenu:Border{
    var (linked,_,count)=Accounts.SteamStatus();
    return linked?"Вы вошли, игр в аккаунте: "+count+".":"Вход не выполнен.";
   });
+  Sub("Epic Games","\ue77b","epic","Библиотека игр из аккаунта Epic Games и вход.",()=>{
+   var (linked,count)=Accounts.EpicStatus();
+   return linked?"Вы вошли, игр в аккаунте: "+count+".":"Вход не выполнен.";
+  });
+  Sub("GOG","\ue77b","gog","Библиотека игр из аккаунта GOG и вход.",()=>{
+   var (linked,count)=Accounts.GogStatus();
+   return linked?"Вы вошли, игр в аккаунте: "+count+".":"Вход не выполнен.";
+  });
   Sub("Лаунчер","\ue713","app","Автозапуск, удалённое управление с телефона, обновления и перезапуск самого лаунчера.",null);
   Sub("Питание","\ue7e8","power","Перезагрузка и выключение компьютера.",null);
   Add("Закрыть лаунчер","\ue711",()=>{quit();return Task.CompletedTask;},"Полностью закрыть лаунчер. Фоновая запись остановится.");
@@ -189,6 +199,32 @@ public sealed class SideMenu:Border{
    else Accounts.RequestSteam();
    return Task.CompletedTask;
   },"Вход нужен, чтобы лаунчер показывал игры Steam. Выход скрывает игры Steam; Epic, GOG и «Свои» остаются.",false,"Аккаунт Steam");
+  Back();
+  Begin("epic");
+  Add("Обновить список игр","\ue895",()=>{
+   close();
+   Accounts.RequestEpic();
+   return Task.CompletedTask;
+  },"Заново загрузить библиотеку из аккаунта Epic Games. Если вход уже выполнен, окно закроется само.");
+  epicAccount=Add("","\ue77b",()=>{
+   close();
+   if(Accounts.EpicStatus().Linked)Accounts.RequestEpicSignOut();
+   else Accounts.RequestEpic();
+   return Task.CompletedTask;
+  },"Вход нужен, чтобы лаунчер показывал купленные, но не установленные игры Epic. Выход убирает их из списка; установленные игры остаются.",false,"Аккаунт Epic Games");
+  Back();
+  Begin("gog");
+  Add("Обновить список игр","\ue895",()=>{
+   close();
+   Accounts.RequestGog();
+   return Task.CompletedTask;
+  },"Заново загрузить библиотеку из аккаунта GOG. Если вход уже выполнен, окно закроется само.");
+  gogAccount=Add("","\ue77b",()=>{
+   close();
+   if(Accounts.GogStatus().Linked)Accounts.RequestGogSignOut();
+   else Accounts.RequestGog();
+   return Task.CompletedTask;
+  },"Вход нужен, чтобы лаунчер показывал купленные, но не установленные игры GOG. Выход убирает их из списка; установленные игры остаются.",false,"Аккаунт GOG");
   Back();
   Begin("app");
   autostart=Add("","\ue713",ToggleAutostart,"Запускать лаунчер вместе с Windows.",false,"Автозапуск Windows");
@@ -464,6 +500,10 @@ public sealed class SideMenu:Border{
  void RefreshAccount(){
   var (linked,_,count)=Accounts.SteamStatus();
   account.Label.Text=linked?"Выйти из Steam (игр: "+count+")":"Войти в Steam";
+  var (epicLinked,epicCount)=Accounts.EpicStatus();
+  epicAccount.Label.Text=epicLinked?"Выйти из Epic Games (игр: "+epicCount+")":"Войти в Epic Games";
+  var (gogLinked,gogCount)=Accounts.GogStatus();
+  gogAccount.Label.Text=gogLinked?"Выйти из GOG (игр: "+gogCount+")":"Войти в GOG";
  }
  void RefreshRecord(){
   record.Label.Text="Фоновая запись: "+(Recorder.Minutes==0?"выключена":Recorder.Minutes+" мин");
