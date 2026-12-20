@@ -131,9 +131,14 @@ public static class Library{
   var storeOwned=new List<Game>();
   try{
    foreach(var item in StoreAccounts.Get()){
+    var asGame=new Game(item.Id,item.Name,false,0,item.Store,item.Launch);
+    try{
+     if(item.Image.Length>0)StoreInfo.PrefetchImage(asGame,item.Image);
+     else if(item.Store=="GOG")StoreInfo.Prefetch(new[]{asGame});
+    }catch{}
     if(haveIds.Contains(item.Id)||!haveIds.Add(item.Id))continue;
     Art.Names[item.Id]=item.Name;
-    storeOwned.Add(new Game(item.Id,item.Name,false,0,item.Store,item.Launch));
+    storeOwned.Add(asGame);
    }
   }catch{}
   return steamGames.Concat(others).Concat(storeOwned)

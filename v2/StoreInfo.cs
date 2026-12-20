@@ -19,12 +19,37 @@ public static class StoreInfo{
   text=Regex.Replace(text,@"\s+"," ").Trim();
   return text.Length<=420?text:text.Substring(0,420).TrimEnd()+"…";
  }
+ static void Note(string text){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   var file=Path.Combine(Library.Root,"stores.log");
+   if(File.Exists(file)&&new FileInfo(file).Length>100000)File.Delete(file);
+   File.AppendAllText(file,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"  "+text+"\n");
+  }catch{}
+ }
  public static void Prefetch(IEnumerable<Game> games){
   foreach(var game in games){
    if(game.Store!="GOG")continue;
    if(!Started.TryAdd(game.Id,true))continue;
    _=Task.Run(()=>PrefetchGog(game));
   }
+ }
+ public static void PrefetchImage(Game game,string url){
+  if(url.Length==0||!Started.TryAdd("img_"+game.Id,true))return;
+  _=Task.Run(async()=>{
+   try{
+    var steam=await SteamMatch(game.Name);
+    if(steam.Length>0)return;
+    var folder=Path.Combine(Library.Root,"artwork");
+    var path=Path.Combine(folder,"store_"+game.Id+".img");
+    if(!File.Exists(path)){
+     Directory.CreateDirectory(folder);
+     var bytes=await Web.GetByteArrayAsync(url);
+     await File.WriteAllBytesAsync(path,bytes);
+    }
+    Stores.ArtPath[game.Id]=path;
+   }catch(Exception ex){Note("Обложка "+game.Name+": "+ex.Message);}
+  });
  }
  static async Task PrefetchGog(Game game){
   try{
@@ -42,7 +67,7 @@ public static class StoreInfo{
     await File.WriteAllBytesAsync(path,bytes);
    }
    Stores.ArtPath[game.Id]=path;
-  }catch{}
+  }catch(Exception ex){Note("GOG обложка "+game.Name+": "+ex.Message);}
  }
  static async Task<GogData?> Gog(string numeric){
   var file=Path.Combine(Folder,"gog_"+numeric+".json");
@@ -78,7 +103,10 @@ public static class StoreInfo{
     await File.WriteAllTextAsync(file,JsonSerializer.Serialize(data));
    }catch{}
    return data;
-  }catch{return null;}
+  }catch(Exception ex){
+   Note("GOG API "+numeric+": "+ex.Message);
+   return null;
+  }
  }
  static async Task<string> SteamMatch(string name){
   var key=Norm(name);

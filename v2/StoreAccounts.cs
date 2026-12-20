@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 namespace ConsoleLauncher;
-public sealed record OwnedItem(string Store,string Id,string Name,string Launch);
+public sealed record OwnedItem(string Store,string Id,string Name,string Launch,string Image="");
 public static class StoreAccounts{
  const string EpicClient="34a02cf8f4414e29b15921876da36f9a";
  const string EpicSecret="daafbccc737745039dffe53d94fc76cf";
@@ -66,6 +66,21 @@ public static class StoreAccounts{
   }
  }
  static string Str(JsonElement element,string name)=>element.ValueKind==JsonValueKind.Object&&element.TryGetProperty(name,out var value)&&value.ValueKind==JsonValueKind.String?value.GetString()??"":"";
+ static string BestImage(JsonElement entry){
+  try{
+   if(!entry.TryGetProperty("keyImages",out var images)||images.ValueKind!=JsonValueKind.Array)return "";
+   var map=new Dictionary<string,string>();
+   foreach(var image in images.EnumerateArray()){
+    var type=Str(image,"type");
+    var link=Str(image,"url");
+    if(type.Length>0&&link.Length>0)map[type]=link;
+   }
+   foreach(var type in new[]{"DieselStoreFrontWide","OfferImageWide","DieselGameBox","Thumbnail","DieselGameBoxTall"}){
+    if(map.TryGetValue(type,out var found))return found;
+   }
+  }catch{}
+  return "";
+ }
  static async Task<string> Get(HttpClient http,string url,string token){
   using var request=new HttpRequestMessage(HttpMethod.Get,url);
   request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
@@ -146,7 +161,8 @@ public static class StoreAccounts{
         bool dlc=entry.TryGetProperty("mainGameItem",out var main)&&main.ValueKind==JsonValueKind.Object;
         if(!game||dlc||title.Length==0)continue;
         var launch="com.epicgames.launcher://apps/"+item.Ns+"%3A"+item.Item+"%3A"+item.App+"?action=launch&silent=true";
-        lock(result)result.Add(new OwnedItem("Epic Games","epic_"+Safe(item.App),title,launch));
+        var image=BestImage(entry);
+        lock(result)result.Add(new OwnedItem("Epic Games","epic_"+Safe(item.App),title,launch,image));
        }
       }catch(Exception ex){Log("Epic: каталог "+ns+": "+ex.Message);}
       finally{gate.Release();}
@@ -155,7 +171,7 @@ public static class StoreAccounts{
    }
    await Task.WhenAll(tasks);
    var unique=result.GroupBy(item=>item.Id).Select(group=>group.First()).OrderBy(item=>item.Name).ToList();
-   Log("Epic: игр после фильтра: "+unique.Count);
+   Log("Epic: игр после фильтра: "+unique.Count+", с обложкой: "+unique.Count(item=>item.Image.Length>0));
    if(unique.Count>0)Save("epic",unique);
    return (unique.Count,unique.Count>0?"ok":"в аккаунте не нашлось игр");
   }catch(Exception ex){
