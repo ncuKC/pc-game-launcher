@@ -111,6 +111,18 @@ public static class Library{
   }catch{}
   return known;
  }
+ static string NormName(string text)=>new string(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+ static string EpicItem(string launch){
+  try{
+   const string prefix="com.epicgames.launcher://apps/";
+   if(!launch.StartsWith(prefix))return "";
+   var rest=launch.Substring(prefix.Length);
+   var query=rest.IndexOf('?');
+   if(query>=0)rest=rest.Substring(0,query);
+   var parts=rest.Split(new[]{"%3A","%3a",":"},StringSplitOptions.None);
+   return parts.Length>=3?parts[1]:"";
+  }catch{return "";}
+ }
  public static async Task<List<Game>> Load(){
   bool signedOut=!Accounts.SteamStatus().Linked;
   var local=signedOut?new List<Game>():await Task.Run(Scan);
@@ -151,6 +163,8 @@ public static class Library{
   foreach(var item in extra)Art.Names[item.Id]=item.Name;
   var others=extra.Select(item=>item with{LastPlayed=Math.Max(item.LastPlayed,played.TryGetValue(item.Id,out var lastStamp)?lastStamp:0)});
   var haveIds=extra.Select(item=>item.Id).ToHashSet();
+  var haveNames=extra.Select(item=>item.Store+"|"+NormName(item.Name)).ToHashSet();
+  var haveEpicItems=extra.Select(item=>EpicItem(item.Launch)).Where(item=>item.Length>0).ToHashSet();
   var storeOwned=new List<Game>();
   try{
    foreach(var item in StoreAccounts.Get()){
@@ -159,7 +173,9 @@ public static class Library{
      if(item.Image.Length>0)StoreInfo.PrefetchImage(asGame,item.Image);
      else if(item.Store=="GOG")StoreInfo.Prefetch(new[]{asGame});
     }catch{}
-    if(haveIds.Contains(item.Id)||!haveIds.Add(item.Id))continue;
+    var epicItem=EpicItem(item.Launch);
+    bool already=haveIds.Contains(item.Id)||haveNames.Contains(item.Store+"|"+NormName(item.Name))||(epicItem.Length>0&&haveEpicItems.Contains(epicItem));
+    if(already||!haveIds.Add(item.Id))continue;
     Art.Names[item.Id]=item.Name;
     storeOwned.Add(asGame);
    }

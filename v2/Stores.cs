@@ -53,7 +53,7 @@ public static class Stores{
     var item=Text("CatalogItemId");
     label=app+" | "+name+" | "+location;
     bool incomplete=root.TryGetProperty("bIsIncompleteInstall",out var flag)&&flag.ValueKind==JsonValueKind.True;
-    if(app.Length==0||name.Length==0){notes.add_placeholder();continue;}
+    if(app.Length==0||name.Length==0){notes.Add(label+" — пропущен: нет имени");continue;}
     if(incomplete){notes.Add(label+" — пропущен: установка не завершена");continue;}
     if(exe.Length==0){notes.Add(label+" — пропущен: нет исполняемого файла");continue;}
     if(main.Length>0&&main!=app){notes.Add(label+" — пропущен: дополнение к «"+main+"»");continue;}
