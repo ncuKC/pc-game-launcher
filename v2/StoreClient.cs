@@ -15,6 +15,14 @@ public static class StoreClient{
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr window);
  [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+ static void Note(string text){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   var file=Path.Combine(Library.Root,"stores.log");
+   if(File.Exists(file)&&new FileInfo(file).Length>100000)File.Delete(file);
+   File.AppendAllText(file,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"  клиент: "+text+"\n");
+  }catch{}
+ }
  static IntPtr Biggest(string[] names){
   IntPtr best=IntPtr.Zero;
   long area=0;
@@ -49,23 +57,27 @@ public static class StoreClient{
    SetForegroundWindow(window);
   }catch{}
  }
- static void Finish(IntPtr window){
-  try{PadMouse.Stop();}catch{}
-  try{if(window!=IntPtr.Zero&&IsWindow(window))ShowWindow(window,6);}catch{}
-  try{CloudSync.Release?.Invoke();}catch{}
+ static void Finish(IntPtr window,string why){
+  Note("завершение: "+why);
+  try{PadMouse.Stop();}catch(Exception ex){Note("PadMouse.Stop: "+ex.Message);}
+  try{if(window!=IntPtr.Zero&&IsWindow(window))ShowWindow(window,6);}catch(Exception ex){Note("сворачивание: "+ex.Message);}
+  try{CloudSync.Release?.Invoke();}catch(Exception ex){Note("Release: "+ex.Message);}
+  Note("готово");
  }
  public static async void Open(Game game){
   IntPtr window=IntPtr.Zero;
+  string why="конец цикла";
   try{
    var names=game.Store=="GOG"?new[]{"GalaxyClient"}:new[]{"EpicGamesLauncher","EpicWebHelper"};
-   if(game.Launch.Length==0){Finish(window);return;}
-   CloudSync.Log("клиент магазина: открываю "+game.Name);
+   if(game.Launch.Length==0){Finish(window,"нет адреса запуска");return;}
+   Note("открываю "+game.Name);
    Process.Start(new ProcessStartInfo(game.Launch){UseShellExecute=true});
    for(int i=0;i<80&&window==IntPtr.Zero;i++){
     await Task.Delay(500);
     window=Biggest(names);
    }
-   if(window==IntPtr.Zero){Finish(window);return;}
+   if(window==IntPtr.Zero){Finish(window,"окно магазина не найдено");return;}
+   Note("окно найдено");
    await Task.Delay(1500);
    Focus(window);
    await Task.Delay(300);
@@ -76,13 +88,18 @@ public static class StoreClient{
    }
    var handle=window;
    PadMouse.Start(()=>IsWindow(handle),900,cx,cy);
+   Note("мышь на геймпаде включена");
    var until=DateTime.Now.AddMinutes(15);
    int tick=0;
    while(DateTime.Now<until&&IsWindow(window)&&PadMouse.Active){
     await Task.Delay(1500);
-    if(++tick%3==0&&await Task.Run(()=>Stores.Scan().Any(item=>item.Id==game.Id)))break;
+    if(++tick%3==0){
+     bool installed=await Task.Run(()=>Stores.Scan().Any(item=>item.Id==game.Id));
+     if(installed){why="игра установлена";break;}
+    }
    }
-  }catch{}
-  Finish(window);
+   if(!PadMouse.Active)why="мышь отключена (Y или окно закрыто)";
+  }catch(Exception ex){why="ошибка: "+ex.GetType().Name+": "+ex.Message;}
+  Finish(window,why);
  }
 }

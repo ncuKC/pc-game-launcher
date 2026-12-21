@@ -9,6 +9,7 @@ public static class Program{
  static string Flag=>Path.Combine(Library.Root,"clean_exit.flag");
  static string RestartLog=>Path.Combine(Library.Root,"restarts.log");
  static string CrashLog=>Path.Combine(Library.Root,"crash.log");
+ static string ExitLog=>Path.Combine(Library.Root,"exit.log");
  public static void MarkClean(){
   try{
    Directory.CreateDirectory(Library.Root);
@@ -22,6 +23,13 @@ public static class Program{
   try{
    Directory.CreateDirectory(Library.Root);
    File.AppendAllText(CrashLog,DateTime.Now.ToString("O",CultureInfo.InvariantCulture)+"  "+error+Environment.NewLine+Environment.NewLine);
+  }catch{}
+ }
+ static void LogExit(string text){
+  try{
+   Directory.CreateDirectory(Library.Root);
+   if(File.Exists(ExitLog)&&new FileInfo(ExitLog).Length>100000)File.Delete(ExitLog);
+   File.AppendAllText(ExitLog,DateTime.Now.ToString("O",CultureInfo.InvariantCulture)+"  "+text+Environment.NewLine);
   }catch{}
  }
  static void StartWatcher(){
@@ -53,12 +61,15 @@ public static class Program{
   try{
    using var process=Process.GetProcessById(pid);
    process.WaitForExit();
+   LogExit("наблюдатель: процесс "+pid+" завершился, код "+process.ExitCode);
   }catch{}
   Thread.Sleep(1500);
   if(File.Exists(Flag)){
+   LogExit("наблюдатель: закрытие было нормальным");
    ClearClean();
    return;
   }
+  LogExit("наблюдатель: закрытие аварийное, пробую перезапустить");
   if(!RestartAllowed())return;
   try{
    var exe=Environment.ProcessPath;
@@ -90,19 +101,27 @@ public static class Program{
   Crashed=args.Contains("--crashed");
   ClearClean();
   StartWatcher();
+  LogExit("запуск, процесс "+Environment.ProcessId+(Crashed?" (после сбоя)":""));
   AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{
    LogCrash(e.ExceptionObject);
+   LogExit("необработанная ошибка (см. crash.log)");
    Recorder.Shutdown();
    Environment.Exit(1);
   };
+  AppDomain.CurrentDomain.ProcessExit+=(_,_)=>LogExit("процесс завершается "+Environment.ProcessId);
   var app=new Application();
   app.DispatcherUnhandledException+=(_,e)=>{
    LogCrash(e.Exception);
+   LogExit("ошибка в интерфейсе (см. crash.log)");
    e.Handled=true;
    Recorder.Shutdown();
    Environment.Exit(1);
   };
   var window=new MainWindow();
+  window.Closing+=(_,_)=>{
+   var trace=Environment.StackTrace;
+   LogExit("окно закрывается. Трассировка: "+trace.Substring(0,Math.Min(1800,trace.Length)).Replace("\r","").Replace("\n"," | "));
+  };
   window.Closed+=(_,_)=>{Recorder.Shutdown();try{Remote.Stop();}catch{}MarkClean();};
   window.Loaded+=(_,_)=>{
    try{
