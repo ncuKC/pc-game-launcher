@@ -12,6 +12,7 @@ public static class PlayRefresh{
   try{DownloadView.Attach(window);}catch{}
   try{StorePlay.Init();}catch{}
   try{StoreDetails.Attach(window);}catch{}
+  try{BackMenu.Attach(window);}catch{}
   var instance=BindingFlags.NonPublic|BindingFlags.Instance;
   var statics=BindingFlags.NonPublic|BindingFlags.Static;
   var type=typeof(MainWindow);
