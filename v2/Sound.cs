@@ -59,56 +59,71 @@ public static class Sound{
    int count=(int)(rate*JingleSeconds);
    var left=new float[count];
    var right=new float[count];
-   void Bell(double start,double freq,double gain,double pan,double decay){
-    int from=(int)(start*rate);
-    if(from>=count)return;
-    var ratios=new[]{1.0,2.0,3.01,4.17};
-    var amps=new[]{1.0,.42,.2,.09};
-    var fades=new[]{1.0,.6,.4,.25};
-    int length=Math.Min(count-from,(int)(rate*decay*4.5));
-    for(int i=0;i<length;i++){
-     double t=(double)i/rate;
-     double sum=0;
-     for(int p=0;p<ratios.Length;p++)sum+=Math.Sin(2*Math.PI*freq*ratios[p]*t)*amps[p]*Math.Exp(-t/(decay*fades[p]));
-     double value=sum*gain*Math.Min(1,t/.004);
-     left[from+i]+=(float)(value*(1-pan));
-     right[from+i]+=(float)(value*pan);
-    }
-   }
-   void Pad(double start,double end,double freq,double gain){
+   void Warm(double start,double end,double freq,double gain,double attack,double release){
     int from=(int)(start*rate);
     int to=Math.Min(count,(int)(end*rate));
     for(int i=from;i<to;i++){
      double t=(double)(i-from)/rate;
-     double env=Math.Max(0,Math.Min(Math.Min(1,t/1.5),Math.Min(1,(end-start-t)/1.3)));
+     double env=Math.Max(0,Math.Min(Math.Min(1,t/attack),Math.Min(1,(end-start-t)/release)));
      env*=env;
-     double sum=Math.Sin(2*Math.PI*freq*t)+.55*Math.Sin(2*Math.PI*freq*1.0045*t)+.55*Math.Sin(2*Math.PI*freq*.9955*t);
+     double sum=Math.Sin(2*Math.PI*freq*t)+.38*Math.Sin(2*Math.PI*freq*2*t)+.12*Math.Sin(2*Math.PI*freq*3*t);
      float value=(float)(sum*gain*env);
      left[i]+=value;
      right[i]+=value;
     }
    }
-   Pad(0,4.5,146.83,.10);
-   Pad(.2,4.5,220.00,.08);
-   Pad(.5,4.5,293.66,.06);
-   Pad(.5,4.5,369.99,.05);
-   Bell(.45,440.00,.30,.35,.55);
-   Bell(.75,587.33,.30,.55,.60);
-   Bell(1.05,739.99,.30,.40,.65);
-   Bell(1.35,880.00,.30,.60,.70);
-   Bell(1.65,1108.73,.24,.50,.80);
-   Bell(2.10,293.66,.34,.50,1.20);
-   Bell(2.10,587.33,.32,.40,1.00);
-   Bell(2.10,739.99,.26,.60,1.00);
-   Bell(2.10,880.00,.26,.50,1.10);
-   Bell(2.45,1174.66,.12,.30,1.00);
-   Bell(2.45,1318.51,.18,.70,1.00);
-   int d1=(int)(rate*.27),d2=(int)(rate*.36);
-   for(int i=0;i<count;i++){
-    if(i>=d1)left[i]+=left[i-d1]*.32f;
-    if(i>=d2)right[i]+=right[i-d2]*.32f;
+   void Pluck(double start,double freq,double gain,double pan,double decay){
+    int from=(int)(start*rate);
+    if(from>=count)return;
+    int length=Math.Min(count-from,(int)(rate*decay*4));
+    for(int i=0;i<length;i++){
+     double t=(double)i/rate;
+     double sum=Math.Sin(2*Math.PI*freq*t)+.3*Math.Sin(2*Math.PI*freq*2*t)*Math.Exp(-t*6);
+     double value=sum*gain*Math.Exp(-t/decay)*Math.Min(1,t/.012);
+     left[from+i]+=(float)(value*(1-pan));
+     right[from+i]+=(float)(value*pan);
+    }
    }
-   int fadeStart=count-(int)(rate*.6);
+   void Thump(double start,double gain){
+    int from=(int)(start*rate);
+    if(from>=count)return;
+    int length=Math.Min(count-from,(int)(rate*1.1));
+    double phase=0;
+    for(int i=0;i<length;i++){
+     double t=(double)i/rate;
+     double freq=52+70*Math.Exp(-t*9);
+     phase+=2*Math.PI*freq/rate;
+     float value=(float)(Math.Sin(phase)*gain*Math.Exp(-t/.38)*Math.Min(1,t/.006));
+     left[from+i]+=value;
+     right[from+i]+=value;
+    }
+   }
+   Warm(0,4.5,73.42,.34,1.3,1.5);
+   Warm(.6,4.5,110.00,.20,1.2,1.4);
+   Warm(1.4,4.5,146.83,.12,1.2,1.4);
+   Pluck(1.00,146.83,.20,.40,.45);
+   Pluck(1.30,220.00,.18,.55,.45);
+   Pluck(1.60,293.66,.16,.45,.50);
+   Pluck(1.90,369.99,.14,.60,.55);
+   Thump(2.35,.62);
+   Warm(2.35,4.6,73.42,.30,.05,1.6);
+   Warm(2.35,4.6,146.83,.16,.4,1.5);
+   Warm(2.4,4.6,220.00,.10,.5,1.5);
+   Warm(2.4,4.6,369.99,.07,.6,1.5);
+   double cutoff=1.0-Math.Exp(-2*Math.PI*1400/rate);
+   float lowLeft=0,lowRight=0;
+   for(int i=0;i<count;i++){
+    lowLeft+=(float)(cutoff*(left[i]-lowLeft));
+    lowRight+=(float)(cutoff*(right[i]-lowRight));
+    left[i]=lowLeft;
+    right[i]=lowRight;
+   }
+   int d1=(int)(rate*.31),d2=(int)(rate*.43);
+   for(int i=0;i<count;i++){
+    if(i>=d1)left[i]+=left[i-d1]*.2f;
+    if(i>=d2)right[i]+=right[i-d2]*.2f;
+   }
+   int fadeStart=count-(int)(rate*.7);
    float peak=0;
    for(int i=0;i<count;i++){
     if(i>=fadeStart){
@@ -119,7 +134,7 @@ public static class Sound{
     }
     peak=Math.Max(peak,Math.Max(Math.Abs(left[i]),Math.Abs(right[i])));
    }
-   float scale=peak>0?.6f/peak:1f;
+   float scale=peak>0?.55f/peak:1f;
    using var stream=new MemoryStream();
    using var writer=new BinaryWriter(stream);
    writer.Write(new[]{'R','I','F','F'});
