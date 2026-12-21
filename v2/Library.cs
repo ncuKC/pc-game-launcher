@@ -3,32 +3,55 @@ using Microsoft.Win32;
 namespace ConsoleLauncher;
 public sealed record Game(string Id,string Name,bool Installed,long LastPlayed,string Store="Steam",string Launch="",string Args="",string Dir="",string Watch="");
 public static class Library{
- public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PCGameLauncher");
+ static string LocalData=>Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+ static string LegacyRoot=>Path.Combine(LocalData,"PCGameLauncher");
+ public static readonly string Root=FindRoot();
  public static event Action<string>? Launching;
+ static string FindRoot(){
+  try{
+   var exe=Environment.ProcessPath;
+   var dir=string.IsNullOrEmpty(exe)?null:Path.GetDirectoryName(exe);
+   if(dir!=null&&string.Equals(Path.GetFileName(dir),"current",StringComparison.OrdinalIgnoreCase)){
+    var parent=Path.GetDirectoryName(dir);
+    if(parent!=null&&File.Exists(Path.Combine(parent,"Update.exe")))return Path.Combine(parent,"data");
+   }
+  }catch{}
+  return LegacyRoot;
+ }
  static Library(){
   Migrate();
  }
+ static void MoveAll(string from,string to,bool installFolder){
+  foreach(var path in Directory.GetFileSystemEntries(from)){
+   var name=Path.GetFileName(path);
+   if(installFolder){
+    if(name.Equals("data",StringComparison.OrdinalIgnoreCase)||name.Equals("current",StringComparison.OrdinalIgnoreCase)||name.Equals("packages",StringComparison.OrdinalIgnoreCase))continue;
+    if(name.StartsWith("Update",StringComparison.OrdinalIgnoreCase)||name.StartsWith(".")||name.StartsWith("sq.",StringComparison.OrdinalIgnoreCase))continue;
+    if(name.StartsWith("velopack",StringComparison.OrdinalIgnoreCase)||name.StartsWith("app-",StringComparison.OrdinalIgnoreCase))continue;
+    if(name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase))continue;
+   }
+   var target=Path.Combine(to,name);
+   if(File.Exists(target)||Directory.Exists(target))continue;
+   try{
+    if(Directory.Exists(path))Directory.Move(path,target);
+    else File.Move(path,target);
+   }catch{}
+  }
+ }
  static void Migrate(){
   try{
-   var old=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SteamConsoleLauncher");
-   if(!Directory.Exists(old))return;
    using var mutex=new Mutex(false,"Local\\PCGameLauncherMigrate");
    bool held=false;
    try{held=mutex.WaitOne(5000);}catch(AbandonedMutexException){held=true;}
    try{
     Directory.CreateDirectory(Root);
-    foreach(var path in Directory.GetFileSystemEntries(old)){
-     var name=Path.GetFileName(path);
-     if(name.Equals("current",StringComparison.OrdinalIgnoreCase)||name.Equals("packages",StringComparison.OrdinalIgnoreCase))continue;
-     if(name.StartsWith("Update",StringComparison.OrdinalIgnoreCase)||name.StartsWith(".")||name.StartsWith("sq.",StringComparison.OrdinalIgnoreCase))continue;
-     if(name.StartsWith("velopack",StringComparison.OrdinalIgnoreCase)||name.StartsWith("app-",StringComparison.OrdinalIgnoreCase))continue;
-     var target=Path.Combine(Root,name);
-     if(File.Exists(target)||Directory.Exists(target))continue;
-     try{
-      if(Directory.Exists(path))Directory.Move(path,target);
-      else File.Move(path,target);
-     }catch{}
+    var legacy=LegacyRoot;
+    if(!string.Equals(Path.GetFullPath(legacy),Path.GetFullPath(Root),StringComparison.OrdinalIgnoreCase)&&Directory.Exists(legacy)){
+     MoveAll(legacy,Root,false);
+     try{Directory.Delete(legacy);}catch{}
     }
+    var old=Path.Combine(LocalData,"SteamConsoleLauncher");
+    if(Directory.Exists(old))MoveAll(old,Root,true);
    }finally{
     if(held){try{mutex.ReleaseMutex();}catch{}}
    }

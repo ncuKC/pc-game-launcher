@@ -3,9 +3,12 @@ using System.Globalization;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class Program{
  public static bool Crashed;
+ static DateTime escAt=DateTime.MinValue,confirmUntil=DateTime.MinValue;
  static string Flag=>Path.Combine(Library.Root,"clean_exit.flag");
  static string RestartLog=>Path.Combine(Library.Root,"restarts.log");
  static string CrashLog=>Path.Combine(Library.Root,"crash.log");
@@ -30,6 +33,14 @@ public static class Program{
    Directory.CreateDirectory(Library.Root);
    if(File.Exists(ExitLog)&&new FileInfo(ExitLog).Length>100000)File.Delete(ExitLog);
    File.AppendAllText(ExitLog,DateTime.Now.ToString("O",CultureInfo.InvariantCulture)+"  "+text+Environment.NewLine);
+  }catch{}
+ }
+ static void RemoveAutostart(){
+  try{
+   using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
+   if(key==null)return;
+   key.DeleteValue("PCGameLauncher",false);
+   key.DeleteValue("SteamConsoleLauncher",false);
   }catch{}
  }
  static void StartWatcher(){
@@ -91,9 +102,20 @@ public static class Program{
    }));
   }catch{}
  }
+ static void ShowCloseHint(MainWindow window){
+  try{
+   var instance=BindingFlags.NonPublic|BindingFlags.Instance;
+   var type=typeof(MainWindow);
+   if(type.GetField("syncText",instance)?.GetValue(window) is TextBlock text&&type.GetField("syncToast",instance)?.GetValue(window) is Border toast){
+    text.Text="Нажмите Esc ещё раз, чтобы закрыть лаунчер";
+    toast.Visibility=Visibility.Visible;
+    type.GetField("noteUntil",instance)?.SetValue(window,DateTime.Now.AddSeconds(3));
+   }
+  }catch{}
+ }
  [STAThread]
  public static void Main(string[] args){
-  Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+  Velopack.VelopackApp.Build().OnBeforeUninstallFastCallback(_=>RemoveAutostart()).SetAutoApplyOnStartup(false).Run();
   if(args.Contains("--watch")){
    Watch(args);
    return;
@@ -101,7 +123,7 @@ public static class Program{
   Crashed=args.Contains("--crashed");
   ClearClean();
   StartWatcher();
-  LogExit("запуск, процесс "+Environment.ProcessId+(Crashed?" (после сбоя)":""));
+  LogExit("запуск, процесс "+Environment.ProcessId+(Crashed?" (после сбоя)":"")+", данные: "+Library.Root);
   AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{
    LogCrash(e.ExceptionObject);
    LogExit("необработанная ошибка (см. crash.log)");
@@ -109,6 +131,9 @@ public static class Program{
    Environment.Exit(1);
   };
   AppDomain.CurrentDomain.ProcessExit+=(_,_)=>LogExit("процесс завершается "+Environment.ProcessId);
+  EventManager.RegisterClassHandler(typeof(MainWindow),Keyboard.PreviewKeyDownEvent,new KeyEventHandler((_,e)=>{
+   if(e.Key==Key.Escape)escAt=DateTime.Now;
+  }));
   var app=new Application();
   app.DispatcherUnhandledException+=(_,e)=>{
    LogCrash(e.Exception);
@@ -118,7 +143,15 @@ public static class Program{
    Environment.Exit(1);
   };
   var window=new MainWindow();
-  window.Closing+=(_,_)=>{
+  window.Closing+=(_,e)=>{
+   var now=DateTime.Now;
+   if((now-escAt).TotalMilliseconds<500&&now>confirmUntil){
+    e.Cancel=true;
+    confirmUntil=now.AddSeconds(3);
+    ShowCloseHint(window);
+    LogExit("закрытие по Esc: жду повторного нажатия");
+    return;
+   }
    var trace=Environment.StackTrace;
    LogExit("окно закрывается. Трассировка: "+trace.Substring(0,Math.Min(1800,trace.Length)).Replace("\r","").Replace("\n"," | "));
   };
