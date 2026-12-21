@@ -7,6 +7,7 @@ public static class Stores{
  public static readonly string OwnDir=Path.Combine(Library.Root,"Own");
  public static readonly ConcurrentDictionary<string,string> ArtPath=new();
  public static List<Game> Known=new();
+ static string lastEpicLog="";
  static string Safe(string text)=>new string(text.Select(c=>char.IsLetterOrDigit(c)?c:'_').ToArray());
  public static List<Game> Scan(){
   var list=new List<Game>();
@@ -17,11 +18,28 @@ public static class Stores{
   try{StoreInfo.Prefetch(list);}catch{}
   return list;
  }
+ static void EpicLog(List<string> notes){
+  try{
+   var text=string.Join("\n",notes);
+   if(text==lastEpicLog)return;
+   lastEpicLog=text;
+   Directory.CreateDirectory(Library.Root);
+   var file=Path.Combine(Library.Root,"stores.log");
+   if(File.Exists(file)&&new FileInfo(file).Length>100000)File.Delete(file);
+   File.AppendAllText(file,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"  Epic, манифесты установки:\n"+text+"\n");
+  }catch{}
+ }
  static List<Game> Epic(){
   var list=new List<Game>();
+  var notes=new List<string>();
   var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"Epic","EpicGamesLauncher","Data","Manifests");
-  if(!Directory.Exists(dir))return list;
+  if(!Directory.Exists(dir)){
+   notes.Add("папка манифестов не найдена: "+dir);
+   EpicLog(notes);
+   return list;
+  }
   foreach(var file in Directory.GetFiles(dir,"*.item")){
+   string label=Path.GetFileName(file);
    try{
     using var doc=JsonDocument.Parse(File.ReadAllText(file));
     var root=doc.RootElement;
@@ -33,14 +51,19 @@ public static class Stores{
     var location=Text("InstallLocation");
     var space=Text("CatalogNamespace");
     var item=Text("CatalogItemId");
+    label=app+" | "+name+" | "+location;
     bool incomplete=root.TryGetProperty("bIsIncompleteInstall",out var flag)&&flag.ValueKind==JsonValueKind.True;
-    if(app.Length==0||name.Length==0||exe.Length==0||incomplete)continue;
-    if(main.Length>0&&main!=app)continue;
-    if(location.Length==0||!Directory.Exists(location))continue;
+    if(app.Length==0||name.Length==0){notes.add_placeholder();continue;}
+    if(incomplete){notes.Add(label+" — пропущен: установка не завершена");continue;}
+    if(exe.Length==0){notes.Add(label+" — пропущен: нет исполняемого файла");continue;}
+    if(main.Length>0&&main!=app){notes.Add(label+" — пропущен: дополнение к «"+main+"»");continue;}
+    if(location.Length==0||!Directory.Exists(location)){notes.Add(label+" — пропущен: папки нет");continue;}
     var path=space.Length>0&&item.Length>0?space+"%3A"+item+"%3A"+app:app;
     list.Add(new Game("epic_"+Safe(app),name,true,0,"Epic Games","com.epicgames.launcher://apps/"+path+"?action=launch&silent=true","",location,location));
-   }catch{}
+    notes.Add(label+" — установлена, id epic_"+Safe(app));
+   }catch(Exception ex){notes.Add(label+" — ошибка чтения: "+ex.Message);}
   }
+  EpicLog(notes);
   return list;
  }
  static List<Game> Gog(){
