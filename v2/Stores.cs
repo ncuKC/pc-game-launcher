@@ -4,10 +4,13 @@ using System.Text.Json;
 using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class Stores{
+ sealed record EgHit(string Folder,string App,string Item,string Space);
  public static readonly string OwnDir=Path.Combine(Library.Root,"Own");
  public static readonly ConcurrentDictionary<string,string> ArtPath=new();
  public static List<Game> Known=new();
  static string lastEpicLog="";
+ static DateTime deepAt=DateTime.MinValue;
+ static List<EgHit> deepCache=new();
  static string Safe(string text)=>new string(text.Select(c=>char.IsLetterOrDigit(c)?c:'_').ToArray());
  public static List<Game> Scan(){
   var list=new List<Game>();
@@ -40,6 +43,63 @@ public static class Stores{
    return parts.Length>=3?parts[1]:"";
   }catch{return "";}
  }
+ static string EpicAppData(){
+  foreach(var path in new[]{@"SOFTWARE\WOW6432Node\Epic Games\EpicGamesLauncher",@"SOFTWARE\Epic Games\EpicGamesLauncher"}){
+   try{
+    using var key=Registry.LocalMachine.OpenSubKey(path);
+    if(key?.GetValue("AppDataPath") is string value&&value.Length>0)return value;
+   }catch{}
+  }
+  return "";
+ }
+ static bool Probe(string folder,List<EgHit> found){
+  try{
+   var store=Path.Combine(folder,".egstore");
+   if(!Directory.Exists(store))return false;
+   foreach(var file in Directory.GetFiles(store,"*.mancpn")){
+    using var doc=JsonDocument.Parse(File.ReadAllText(file));
+    var root=doc.RootElement;
+    string Text(string name)=>root.TryGetProperty(name,out var value)&&value.ValueKind==JsonValueKind.String?value.GetString()??"":"";
+    var app=Text("AppName");
+    var item=Text("CatalogItemId");
+    if(app.Length>0||item.Length>0){
+     found.Add(new EgHit(folder,app,item,Text("CatalogNamespace")));
+     return true;
+    }
+   }
+  }catch{}
+  return false;
+ }
+ static List<EgHit> DeepScan(){
+  if((DateTime.Now-deepAt).TotalMinutes<3)return deepCache;
+  var found=new List<EgHit>();
+  try{
+   var skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Windows","Program Files","Program Files (x86)","ProgramData","Users","System Volume Information","Recovery","PerfLogs"};
+   foreach(var drive in DriveInfo.GetDrives()){
+    try{
+     if(drive.DriveType!=DriveType.Fixed||!drive.IsReady)continue;
+     var root=drive.RootDirectory.FullName;
+     var places=new[]{root,Path.Combine(root,"Games"),Path.Combine(root,"Program Files","Epic Games"),Path.Combine(root,"Epic Games"),Path.Combine(root,"Games","Epic Games")};
+     foreach(var place in places){
+      if(!Directory.Exists(place))continue;
+      string[] children;
+      try{children=Directory.GetDirectories(place);}catch{continue;}
+      foreach(var child in children){
+       var childName=Path.GetFileName(child);
+       if(place==root&&(skip.Contains(childName)||childName.StartsWith("$")))continue;
+       if(Probe(child,found))continue;
+       try{
+        foreach(var grand in Directory.GetDirectories(child))Probe(grand,found);
+       }catch{}
+      }
+     }
+    }catch{}
+   }
+  }catch{}
+  deepAt=DateTime.Now;
+  deepCache=found;
+  return found;
+ }
  static List<Game> Epic(){
   var list=new List<Game>();
   var notes=new List<string>();
@@ -52,9 +112,12 @@ public static class Stores{
    }
   }catch{}
   var common=Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-  var dir=Path.Combine(common,"Epic","EpicGamesLauncher","Data","Manifests");
-  if(!Directory.Exists(dir))notes.Add("папка манифестов не найдена: "+dir);
-  else{
+  var appData=EpicAppData();
+  notes.Add("путь данных Epic из реестра: "+(appData.Length>0?appData:"не найден"));
+  var dirs=new List<string>{Path.Combine(common,"Epic","EpicGamesLauncher","Data","Manifests")};
+  if(appData.Length>0)dirs.Add(Path.Combine(appData,"Manifests"));
+  foreach(var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase)){
+   if(!Directory.Exists(dir)){notes.Add("папки манифестов нет: "+dir);continue;}
    foreach(var file in Directory.GetFiles(dir,"*.item")){
     string label=Path.GetFileName(file);
     try{
@@ -89,8 +152,10 @@ public static class Stores{
    }
   }
   try{
-   var dat=Path.Combine(common,"Epic","UnrealEngineLauncher","LauncherInstalled.dat");
-   if(File.Exists(dat)){
+   var dats=new List<string>{Path.Combine(common,"Epic","UnrealEngineLauncher","LauncherInstalled.dat")};
+   if(appData.Length>0)dats.Add(Path.GetFullPath(Path.Combine(appData,"..","..","UnrealEngineLauncher","LauncherInstalled.dat")));
+   var dat=dats.Distinct(StringComparer.OrdinalIgnoreCase).FirstOrDefault(File.Exists);
+   if(dat!=null){
     using var doc=JsonDocument.Parse(File.ReadAllText(dat));
     if(doc.RootElement.TryGetProperty("InstallationList",out var installs)&&installs.ValueKind==JsonValueKind.Array){
      foreach(var entry in installs.EnumerateArray()){
@@ -106,6 +171,18 @@ public static class Stores{
     }
    }else notes.Add("LauncherInstalled.dat не найден");
   }catch(Exception ex){notes.Add("LauncherInstalled.dat: ошибка "+ex.Message);}
+  try{
+   foreach(var hit in DeepScan()){
+    OwnedItem? owned=null;
+    if(hit.Item.Length>0&&byItem.TryGetValue(hit.Item,out var found))owned=found;
+    var id=owned!=null?owned.Id:"epic_"+Safe(hit.App.Length>0?hit.App:hit.Item);
+    if(list.Any(game=>game.Id==id))continue;
+    var name=owned!=null?owned.Name:Path.GetFileName(hit.Folder.TrimEnd('\\'));
+    var launch=owned!=null?owned.Launch:"com.epicgames.launcher://apps/"+hit.Space+"%3A"+hit.Item+"%3A"+hit.App+"?action=launch&silent=true";
+    list.Add(new Game(id,name,true,0,"Epic Games",launch,"",hit.Folder,hit.Folder));
+    notes.Add("найдена по папке .egstore: "+name+" ("+hit.Folder+"), id "+id);
+   }
+  }catch(Exception ex){notes.Add("поиск .egstore: ошибка "+ex.Message);}
   notes.Add("игр в библиотеке Epic: "+byItem.Count+", опознано установленных: "+list.Count);
   EpicLog(notes);
   return list;
