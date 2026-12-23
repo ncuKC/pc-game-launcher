@@ -64,14 +64,21 @@ public static class StoreClient{
   try{CloudSync.Release?.Invoke();}catch(Exception ex){Note("Release: "+ex.Message);}
   Note("готово");
  }
- public static async void Open(Game game){
+ public static void Open(Game game){
+  Run(game,game.Launch,true);
+ }
+ public static void Manage(Game game,string url){
+  Run(game,url,false);
+ }
+ static async void Run(Game game,string url,bool install){
   IntPtr window=IntPtr.Zero;
   string why="конец цикла";
   try{
    var names=game.Store=="GOG"?new[]{"GalaxyClient"}:new[]{"EpicGamesLauncher","EpicWebHelper"};
-   if(game.Launch.Length==0){Finish(window,"нет адреса запуска");return;}
-   Note("открываю "+game.Name);
-   Process.Start(new ProcessStartInfo(game.Launch){UseShellExecute=true});
+   if(url.Length==0){Finish(window,"нет адреса");return;}
+   if(!install)CloudSync.Extend?.Invoke(900);
+   Note((install?"открываю ":"управление: ")+game.Name);
+   Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
    for(int i=0;i<80&&window==IntPtr.Zero;i++){
     await Task.Delay(500);
     window=Biggest(names);
@@ -89,13 +96,14 @@ public static class StoreClient{
    var handle=window;
    PadMouse.Start(()=>IsWindow(handle),900,cx,cy);
    Note("мышь на геймпаде включена");
-   var until=DateTime.Now.AddMinutes(15);
+   var until=DateTime.Now.AddMinutes(install?15:10);
    int tick=0;
    while(DateTime.Now<until&&IsWindow(window)&&PadMouse.Active){
     await Task.Delay(1500);
     if(++tick%3==0){
-     bool installed=await Task.Run(()=>Stores.Scan().Any(item=>item.Id==game.Id));
-     if(installed){why="игра установлена";break;}
+     bool present=await Task.Run(()=>Stores.Scan().Any(item=>item.Id==game.Id));
+     if(install&&present){why="игра установлена";break;}
+     if(!install&&!present){why="игра удалена";break;}
     }
    }
    if(!PadMouse.Active)why="мышь отключена (Y или окно закрыто)";
