@@ -8,7 +8,9 @@ using Microsoft.Win32;
 namespace ConsoleLauncher;
 public static class Program{
  public static bool Crashed;
- static DateTime escAt=DateTime.MinValue,confirmUntil=DateTime.MinValue;
+ static MainWindow? mainWindow;
+ static DateTime escAt=DateTime.MinValue,escDownAt=DateTime.MinValue,confirmUntil=DateTime.MinValue;
+ static bool escPress,holdDone,pendingClose,allowClose;
  static string Flag=>Path.Combine(Library.Root,"clean_exit.flag");
  static string RestartLog=>Path.Combine(Library.Root,"restarts.log");
  static string CrashLog=>Path.Combine(Library.Root,"crash.log");
@@ -107,10 +109,20 @@ public static class Program{
    var instance=BindingFlags.NonPublic|BindingFlags.Instance;
    var type=typeof(MainWindow);
    if(type.GetField("syncText",instance)?.GetValue(window) is TextBlock text&&type.GetField("syncToast",instance)?.GetValue(window) is Border toast){
-    text.Text="Нажмите Esc ещё раз, чтобы закрыть лаунчер";
+    text.Text="Esc ещё раз — закрыть лаунчер. Удерживайте Esc — свернуть.";
     toast.Visibility=Visibility.Visible;
     type.GetField("noteUntil",instance)?.SetValue(window,DateTime.Now.AddSeconds(3));
    }
+  }catch{}
+ }
+ static void MinimizeLauncher(){
+  try{
+   var window=mainWindow;
+   if(window==null)return;
+   var method=typeof(MainWindow).GetMethod("MinimizeLauncher",BindingFlags.NonPublic|BindingFlags.Instance,null,Type.EmptyTypes,null);
+   if(method!=null)method.Invoke(window,null);
+   else window.WindowState=WindowState.Minimized;
+   LogExit("свернут удержанием Esc");
   }catch{}
  }
  [STAThread]
@@ -132,7 +144,31 @@ public static class Program{
   };
   AppDomain.CurrentDomain.ProcessExit+=(_,_)=>LogExit("процесс завершается "+Environment.ProcessId);
   EventManager.RegisterClassHandler(typeof(MainWindow),Keyboard.PreviewKeyDownEvent,new KeyEventHandler((_,e)=>{
-   if(e.Key==Key.Escape)escAt=DateTime.Now;
+   if(e.Key!=Key.Escape)return;
+   var now=DateTime.Now;
+   if(!e.IsRepeat){
+    escAt=now;
+    escDownAt=now;
+    escPress=false;
+    holdDone=false;
+    return;
+   }
+   e.Handled=true;
+   if(escPress&&!holdDone&&(now-escDownAt).TotalMilliseconds>=700){
+    holdDone=true;
+    pendingClose=false;
+    confirmUntil=DateTime.MinValue;
+    MinimizeLauncher();
+   }
+  }));
+  EventManager.RegisterClassHandler(typeof(MainWindow),Keyboard.PreviewKeyUpEvent,new KeyEventHandler((_,e)=>{
+   if(e.Key!=Key.Escape)return;
+   bool close=pendingClose&&!holdDone;
+   pendingClose=false;
+   escPress=false;
+   if(!close)return;
+   allowClose=true;
+   mainWindow?.Dispatcher.BeginInvoke(new Action(()=>mainWindow?.Close()));
   }));
   var app=new Application();
   app.DispatcherUnhandledException+=(_,e)=>{
@@ -143,13 +179,24 @@ public static class Program{
    Environment.Exit(1);
   };
   var window=new MainWindow();
+  mainWindow=window;
   window.Closing+=(_,e)=>{
+   if(allowClose){
+    LogExit("окно закрывается: подтверждено вторым Esc");
+    return;
+   }
    var now=DateTime.Now;
-   if((now-escAt).TotalMilliseconds<500&&now>confirmUntil){
+   if((now-escAt).TotalMilliseconds<500&&!holdDone){
     e.Cancel=true;
-    confirmUntil=now.AddSeconds(3);
-    ShowCloseHint(window);
-    LogExit("закрытие по Esc: жду повторного нажатия");
+    escPress=true;
+    if(now<=confirmUntil){
+     pendingClose=true;
+     LogExit("второе нажатие Esc: жду отпускания");
+    }else{
+     confirmUntil=now.AddSeconds(3);
+     ShowCloseHint(window);
+     LogExit("первое нажатие Esc: жду повторного");
+    }
     return;
    }
    var trace=Environment.StackTrace;
