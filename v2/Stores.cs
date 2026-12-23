@@ -52,6 +52,44 @@ public static class Stores{
   }
   return "";
  }
+ static string HandlerCommand(){
+  try{
+   using var key=Registry.ClassesRoot.OpenSubKey(@"com.epicgames.launcher\shell\open\command");
+   return key?.GetValue("") as string??"";
+  }catch{return "";}
+ }
+ static string HandlerRoot(){
+  try{
+   var command=HandlerCommand();
+   if(command.Length==0)return "";
+   var exe=command.StartsWith("\"")?command.Substring(1,Math.Max(0,command.IndexOf('"',1)-1)):command.Split(' ')[0];
+   var marker="\\Epic Games\\";
+   int index=exe.IndexOf(marker,StringComparison.OrdinalIgnoreCase);
+   if(index<0)return "";
+   var root=exe.Substring(0,index+marker.Length-1);
+   return Directory.Exists(root)?root:"";
+  }catch{return "";}
+ }
+ static void Diagnose(List<string> notes,string common){
+  try{
+   var epic=Path.Combine(common,"Epic");
+   if(!Directory.Exists(epic))notes.Add("ProgramData\\Epic: папки нет или нет доступа");
+   else notes.Add("ProgramData\\Epic: "+string.Join(", ",Directory.GetDirectories(epic).Select(item=>Path.GetFileName(item))));
+  }catch(Exception ex){notes.Add("ProgramData\\Epic: ошибка "+ex.Message);}
+  var handler=HandlerCommand();
+  notes.Add("обработчик com.epicgames.launcher: "+(handler.Length>0?handler:"не зарегистрирован"));
+  try{
+   foreach(var name in new[]{"EpicGamesLauncher","EpicWebHelper"}){
+    foreach(var process in Process.GetProcessesByName(name)){
+     try{notes.Add("процесс "+name+": "+process.MainModule?.FileName);}
+     catch(Exception ex){notes.Add("процесс "+name+" запущен (путь недоступен: "+ex.Message+")");}
+     finally{process.Dispose();}
+     break;
+    }
+   }
+  }catch{}
+  try{notes.Add("локальные диски: "+string.Join(", ",DriveInfo.GetDrives().Where(item=>item.DriveType==DriveType.Fixed).Select(item=>item.Name)));}catch{}
+ }
  static bool Probe(string folder,List<EgHit> found){
   try{
    var store=Path.Combine(folder,".egstore");
@@ -75,11 +113,13 @@ public static class Stores{
   var found=new List<EgHit>();
   try{
    var skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Windows","Program Files","Program Files (x86)","ProgramData","Users","System Volume Information","Recovery","PerfLogs"};
+   var extra=HandlerRoot();
    foreach(var drive in DriveInfo.GetDrives()){
     try{
      if(drive.DriveType!=DriveType.Fixed||!drive.IsReady)continue;
      var root=drive.RootDirectory.FullName;
-     var places=new[]{root,Path.Combine(root,"Games"),Path.Combine(root,"Program Files","Epic Games"),Path.Combine(root,"Epic Games"),Path.Combine(root,"Games","Epic Games")};
+     var places=new List<string>{root,Path.Combine(root,"Games"),Path.Combine(root,"Program Files","Epic Games"),Path.Combine(root,"Program Files (x86)","Epic Games"),Path.Combine(root,"Epic Games"),Path.Combine(root,"Games","Epic Games")};
+     if(extra.Length>0&&extra.StartsWith(root,StringComparison.OrdinalIgnoreCase))places.Add(extra);
      foreach(var place in places){
       if(!Directory.Exists(place))continue;
       string[] children;
@@ -183,6 +223,7 @@ public static class Stores{
     notes.Add("найдена по папке .egstore: "+name+" ("+hit.Folder+"), id "+id);
    }
   }catch(Exception ex){notes.Add("поиск .egstore: ошибка "+ex.Message);}
+  if(list.Count==0)Diagnose(notes,common);
   notes.Add("игр в библиотеке Epic: "+byItem.Count+", опознано установленных: "+list.Count);
   EpicLog(notes);
   return list;
