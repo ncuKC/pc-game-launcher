@@ -90,6 +90,71 @@ public static class Stores{
   }catch{}
   try{notes.Add("локальные диски: "+string.Join(", ",DriveInfo.GetDrives().Where(item=>item.DriveType==DriveType.Fixed).Select(item=>item.Name)));}catch{}
  }
+ static void FromNewClient(Dictionary<string,OwnedItem> byItem,List<Game> list,List<string> notes){
+  try{
+   var local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+   var file=Path.Combine(local,"com.epicgames.eglv2","installations.jsonl");
+   if(!File.Exists(file))notes.Add("новый клиент: installations.jsonl не найден ("+file+")");
+   else{
+    var latest=new Dictionary<string,JsonElement>();
+    using(var stream=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+    using(var reader=new StreamReader(stream)){
+     string? line;
+     while((line=reader.ReadLine())!=null){
+      try{
+       using var doc=JsonDocument.Parse(line);
+       if(doc.RootElement.ValueKind==JsonValueKind.Object&&doc.RootElement.TryGetProperty("installationId",out var idValue)&&idValue.ValueKind==JsonValueKind.String)latest[idValue.GetString()??""]=doc.RootElement.Clone();
+      }catch{}
+     }
+    }
+    notes.Add("новый клиент: записей об установках: "+latest.Count);
+    foreach(var record in latest.Values){
+     string Text(string field)=>record.TryGetProperty(field,out var value)&&value.ValueKind==JsonValueKind.String?value.GetString()??"":"";
+     if(record.TryGetProperty("deleted",out var deleted)&&deleted.ValueKind!=JsonValueKind.False&&deleted.ValueKind!=JsonValueKind.Null)continue;
+     if(!(record.TryGetProperty("complete",out var complete)&&complete.ValueKind==JsonValueKind.True))continue;
+     if(Text("parentInstallationId").Length>0)continue;
+     var dir=Text("dir");
+     var item=Text("itemId");
+     var space=Text("namespace");
+     var artifact=Text("artifactId");
+     if(dir.Length==0||!Directory.Exists(dir)){notes.Add("новый клиент: "+item+" — папки нет ("+dir+")");continue;}
+     OwnedItem? owned=null;
+     if(item.Length>0&&byItem.TryGetValue(item,out var found))owned=found;
+     if(owned==null)continue;
+     if(list.Any(game=>game.Id==owned.Id))continue;
+     list.Add(new Game(owned.Id,owned.Name,true,0,"Epic Games",owned.Launch,"",dir,dir));
+     notes.Add("новый клиент: "+owned.Name+" — установлена, "+dir+", id "+owned.Id);
+    }
+   }
+  }catch(Exception ex){notes.Add("новый клиент: ошибка "+ex.Message);}
+  try{
+   using var root=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+   if(root==null)return;
+   foreach(var name in root.GetSubKeyNames()){
+    if(!name.StartsWith("EpicGames-",StringComparison.OrdinalIgnoreCase))continue;
+    try{
+     using var key=root.OpenSubKey(name);
+     if(key==null)continue;
+     var location=key.GetValue("InstallLocation") as string??"";
+     var display=key.GetValue("DisplayName") as string??"";
+     var appId=key.GetValue("EpicAppId") as string??"";
+     var parts=appId.Split(':');
+     var item=parts.Length>=3?parts[1]:"";
+     if(location.Length==0||!Directory.Exists(location)){notes.Add("реестр: "+name+" — папки нет ("+location+")");continue;}
+     OwnedItem? owned=null;
+     if(item.Length>0&&byItem.TryGetValue(item,out var found))owned=found;
+     var id=owned!=null?owned.Id:"epic_"+Safe(parts.Length>=3?parts[2]:name);
+     if(list.Any(game=>game.Id==id))continue;
+     var title=owned!=null?owned.Name:display;
+     if(title.Length==0)continue;
+     var launch=owned!=null?owned.Launch:(parts.Length>=3?"com.epicgames.launcher://apps/"+parts[0]+"%3A"+parts[1]+"%3A"+parts[2]+"?action=launch&silent=true":"");
+     if(launch.Length==0)continue;
+     list.Add(new Game(id,title,true,0,"Epic Games",launch,"",location,location));
+     notes.Add("реестр: "+title+" — установлена, "+location+", id "+id);
+    }catch{}
+   }
+  }catch(Exception ex){notes.Add("реестр удаления: ошибка "+ex.Message);}
+ }
  static bool Probe(string folder,List<EgHit> found){
   try{
    var store=Path.Combine(folder,".egstore");
@@ -114,12 +179,14 @@ public static class Stores{
   try{
    var skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase){"Windows","Program Files","Program Files (x86)","ProgramData","Users","System Volume Information","Recovery","PerfLogs"};
    var extra=HandlerRoot();
+   var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
    foreach(var drive in DriveInfo.GetDrives()){
     try{
      if(drive.DriveType!=DriveType.Fixed||!drive.IsReady)continue;
      var root=drive.RootDirectory.FullName;
      var places=new List<string>{root,Path.Combine(root,"Games"),Path.Combine(root,"Program Files","Epic Games"),Path.Combine(root,"Program Files (x86)","Epic Games"),Path.Combine(root,"Epic Games"),Path.Combine(root,"Games","Epic Games")};
      if(extra.Length>0&&extra.StartsWith(root,StringComparison.OrdinalIgnoreCase))places.Add(extra);
+     if(home.Length>0&&home.StartsWith(root,StringComparison.OrdinalIgnoreCase))places.Add(Path.Combine(home,"Epic Games"));
      foreach(var place in places){
       if(!Directory.Exists(place))continue;
       string[] children;
@@ -211,6 +278,7 @@ public static class Stores{
     }
    }else notes.Add("LauncherInstalled.dat не найден");
   }catch(Exception ex){notes.Add("LauncherInstalled.dat: ошибка "+ex.Message);}
+  FromNewClient(byItem,list,notes);
   try{
    foreach(var hit in DeepScan()){
     OwnedItem? owned=null;
