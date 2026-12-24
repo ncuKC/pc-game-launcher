@@ -14,6 +14,7 @@ public static class PlayRefresh{
   try{StoreDetails.Attach(window);}catch{}
   try{BackMenu.Attach(window);}catch{}
   try{StoreWatch.Attach(window);}catch{}
+  try{FocusGuard.Attach(window);}catch{}
   var instance=BindingFlags.NonPublic|BindingFlags.Instance;
   var statics=BindingFlags.NonPublic|BindingFlags.Static;
   var type=typeof(MainWindow);

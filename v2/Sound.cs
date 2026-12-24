@@ -1,4 +1,5 @@
 using System.Media;
+using System.Reflection;
 using System.Windows.Controls;
 namespace ConsoleLauncher;
 public static class Sound{
@@ -173,6 +174,22 @@ public static class Sound{
    return panel!=null&&panel.Children.OfType<WebPage>().Any(item=>item.IsOpen);
   }catch{return false;}
  }
+ static bool OpenPart(MainWindow window,string name){
+  try{
+   var item=typeof(MainWindow).GetField(name,BindingFlags.NonPublic|BindingFlags.Instance)?.GetValue(window);
+   return item?.GetType().GetProperty("IsOpen")?.GetValue(item) is true;
+  }catch{return false;}
+ }
+ static bool QuietCard(){
+  try{
+   var app=System.Windows.Application.Current;
+   if(app==null||!app.Dispatcher.CheckAccess())return false;
+   if(app.MainWindow is not MainWindow window)return false;
+   var details=typeof(MainWindow).GetField("inDetails",BindingFlags.NonPublic|BindingFlags.Instance)?.GetValue(window) is true;
+   if(!details)return false;
+   return !OpenPart(window,"popup")&&!OpenPart(window,"menu")&&!OpenPart(window,"keyboard");
+  }catch{return false;}
+ }
  public static void Play(string name){
   if(!Enabled)return;
   if(DateTime.Now<jingleUntil)return;
@@ -186,6 +203,7 @@ public static class Sound{
    return;
   }
   if(WebOpen())return;
+  if(name=="move"&&QuietCard())return;
   try{
    if(!Cache.TryGetValue(name,out var data)){
     data=Build(name);

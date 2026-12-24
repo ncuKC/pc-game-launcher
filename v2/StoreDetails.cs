@@ -41,7 +41,7 @@ public static class StoreDetails{
    if(!game.Installed)return;
    if(detailTiles2?.GetValue(window) is Grid tiles)tiles.Visibility=Visibility.Visible;
    if(detailSize?.GetValue(window) is TextBlock size)size.Text=Sizes.TryGetValue(game.Id,out var known)?Storage.Format(known.Size):"считаю…";
-   if(detailState?.GetValue(window) is TextBlock state)state.Text="Установлена ("+game.Store+")";
+   if(detailState?.GetValue(window) is TextBlock state)state.Text="Установлена";
   }
   async Task LoadSize(Game game){
    if(!game.Installed||game.Dir.Length==0)return;
