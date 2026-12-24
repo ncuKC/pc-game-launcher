@@ -97,6 +97,13 @@ public static class Downloads{
    int percent=item.Total>0?(int)Math.Clamp(estimate*100/item.Total,0,99):-1;
    result.Add(new DownloadInfo(item.Id,item.Paused?item.Name+" (на паузе)":item.Name,percent,item.Paused?0:speed,(long)estimate,item.Total));
   }
+  try{
+   foreach(var game in Stores.Pending){
+    var (done,total)=EpicProgress.Get(game);
+    int percent=total>0?(int)Math.Clamp(done*100/total,0,99):-1;
+    result.Add(new DownloadInfo(game.Id,game.Name+" (Epic Games Store)",percent,raws.Count==0?speed:0,done,total));
+   }
+  }catch{}
   if(changed&&(DateTime.Now-savedAt).TotalSeconds>5){
    SaveState();
    savedAt=DateTime.Now;
