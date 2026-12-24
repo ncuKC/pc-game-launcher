@@ -38,7 +38,19 @@ public static class StoreDetails{
    if(playTime.Invoke(null,new object?[]{new PlayInfo(minutes,"")}) is string text&&detailStats.GetValue(window) is TextBlock stats)stats.Text=text;
   }
   void ApplyTiles(Game game){
-   if(!game.Installed)return;
+   if(!game.Installed){
+    if(Stores.Pending.Any(item=>item.Id==game.Id)){
+     var (done,total)=EpicProgress.Get(game);
+     if(detailTiles2?.GetValue(window) is Grid waitingTiles)waitingTiles.Visibility=Visibility.Visible;
+     if(detailSize?.GetValue(window) is TextBlock waitingSize)waitingSize.Text=total>0?Storage.Format(done)+" из "+Storage.Format(total):Storage.Format(done);
+     if(detailState?.GetValue(window) is TextBlock waitingState){
+      waitingState.Text="Загружается из Epic Games Store";
+      waitingState.TextWrapping=TextWrapping.Wrap;
+      waitingState.TextTrimming=TextTrimming.None;
+     }
+    }
+    return;
+   }
    if(detailTiles2?.GetValue(window) is Grid tiles)tiles.Visibility=Visibility.Visible;
    if(detailSize?.GetValue(window) is TextBlock size)size.Text=Sizes.TryGetValue(game.Id,out var known)?Storage.Format(known.Size):"считаю…";
    if(detailState?.GetValue(window) is TextBlock state)state.Text="Установлена";

@@ -8,6 +8,7 @@ public static class Stores{
  public static readonly string OwnDir=Path.Combine(Library.Root,"Own");
  public static readonly ConcurrentDictionary<string,string> ArtPath=new();
  public static List<Game> Known=new();
+ public static List<Game> Pending=new();
  static string lastEpicLog="";
  static DateTime deepAt=DateTime.MinValue;
  static List<EgHit> deepCache=new();
@@ -20,14 +21,20 @@ public static class Stores{
  }
  public static List<Game> Scan(){
   var list=new List<Game>();
+  var waiting=new List<Game>();
   try{
    var notes=new List<string>();
    foreach(var game in Epic()){
-    if(Downloading(game.Dir)){notes.Add(game.Name+" — ещё загружается (.egstore\\Pending), в список установленных не включена");continue;}
+    if(Downloading(game.Dir)){
+     notes.Add(game.Name+" — ещё загружается (.egstore\\Pending), в список установленных не включена");
+     waiting.Add(game);
+     continue;
+    }
     list.Add(game);
    }
    if(notes.Count>0)EpicLog(notes);
   }catch{}
+  Pending=waiting;
   try{list.AddRange(Gog());}catch{}
   try{list.AddRange(Own());}catch{}
   Known=list;
