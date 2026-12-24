@@ -12,9 +12,22 @@ public static class Stores{
  static DateTime deepAt=DateTime.MinValue;
  static List<EgHit> deepCache=new();
  static string Safe(string text)=>new string(text.Select(c=>char.IsLetterOrDigit(c)?c:'_').ToArray());
+ static bool Downloading(string folder){
+  try{
+   var pending=Path.Combine(folder,".egstore","Pending");
+   return Directory.Exists(pending)&&Directory.EnumerateFileSystemEntries(pending).Any();
+  }catch{return false;}
+ }
  public static List<Game> Scan(){
   var list=new List<Game>();
-  try{list.AddRange(Epic());}catch{}
+  try{
+   var notes=new List<string>();
+   foreach(var game in Epic()){
+    if(Downloading(game.Dir)){notes.Add(game.Name+" — ещё загружается (.egstore\\Pending), в список установленных не включена");continue;}
+    list.Add(game);
+   }
+   if(notes.Count>0)EpicLog(notes);
+  }catch{}
   try{list.AddRange(Gog());}catch{}
   try{list.AddRange(Own());}catch{}
   Known=list;
