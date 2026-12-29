@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using QRCoder;
 namespace ConsoleLauncher;
@@ -40,6 +44,11 @@ public sealed class ClipShare:IDisposable{
   }catch{}
   return "127.0.0.1";
  }
+ static X509Certificate2? Certificate(){
+  try{
+   return typeof(Remote).GetMethod("Cert",BindingFlags.NonPublic|BindingFlags.Static)?.Invoke(null,null) as X509Certificate2;
+  }catch{return null;}
+ }
  async Task Loop(){
   try{
    while(!stop.IsCancellationRequested){
@@ -48,19 +57,35 @@ public sealed class ClipShare:IDisposable{
    }
   }catch{}
  }
- static async Task Reply(NetworkStream stream,int code,string type,string body){
+ static async Task Reply(Stream stream,int code,string type,string body){
   var bytes=Encoding.UTF8.GetBytes(body);
   var head="HTTP/1.1 "+code+(code==200?" OK":" Not Found")+"\r\nContent-Type: "+type+"; charset=utf-8\r\nContent-Length: "+bytes.Length+"\r\nConnection: close\r\n\r\n";
   var headBytes=Encoding.ASCII.GetBytes(head);
   await stream.WriteAsync(headBytes,0,headBytes.Length);
   await stream.WriteAsync(bytes,0,bytes.Length);
+  await stream.FlushAsync();
  }
  async Task Handle(TcpClient client){
   using(client){
    try{
     client.ReceiveTimeout=15000;
     client.SendTimeout=60000;
-    var stream=client.GetStream();
+    Stream stream=client.GetStream();
+    var peek=new byte[1];
+    using(var first=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)){
+     first.CancelAfter(5000);
+     int got=await client.Client.ReceiveAsync(peek.AsMemory(),SocketFlags.Peek,first.Token);
+     if(got<=0)return;
+    }
+    if(peek[0]==0x16){
+     var own=await Task.Run(Certificate);
+     if(own==null)return;
+     var secure=new SslStream(stream,false);
+     using var handshake=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+     handshake.CancelAfter(8000);
+     await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{ServerCertificate=own,EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13,ClientCertificateRequired=false},handshake.Token);
+     stream=secure;
+    }
     var buffer=new byte[4096];
     int total=0;
     string request="";
@@ -70,7 +95,6 @@ public sealed class ClipShare:IDisposable{
      int read=await stream.ReadAsync(buffer,total,buffer.Length-total,wait.Token);
      if(read<=0)break;
      total+=read;
-     if(buffer[0]==0x16)return;
      request=Encoding.ASCII.GetString(buffer,0,total);
      if(request.Contains("\r\n\r\n"))break;
     }
@@ -89,6 +113,7 @@ public sealed class ClipShare:IDisposable{
      await stream.WriteAsync(headBytes,0,headBytes.Length);
      using var source=File.OpenRead(file);
      await source.CopyToAsync(stream,81920,stop.Token);
+     await stream.FlushAsync();
     }else await Reply(stream,404,"text/plain","Not found");
    }catch{}
   }
