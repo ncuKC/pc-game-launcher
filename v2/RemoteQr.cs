@@ -41,7 +41,7 @@ public sealed class RemoteQr:Grid{
   Background=Ui.B("#F20B0F15");
   var canvas=new Grid{Width=1920,Height=1080};
   var stack=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-  stack.Children.Add(new TextBlock{Text="Пуль на телефоне",FontSize=44,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,24)});
+  stack.Children.Add(new TextBlock{Text="Пульт на телефоне",FontSize=44,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,24)});
   RenderOptions.SetBitmapScalingMode(qr,BitmapScalingMode.NearestNeighbor);
   stack.Children.Add(new Border{Background=Brushes.White,Padding=new Thickness(20),CornerRadius=new CornerRadius(12),HorizontalAlignment=HorizontalAlignment.Center,Child=qr});
   stack.Children.Add(link);
@@ -70,8 +70,8 @@ public sealed class RemoteQr:Grid{
   link.Text=Remote.Url;
   alt.Text="Или по имени: "+Remote.NameUrl;
   note.Text=Remote.Running
-   ?"Наведите камеру телефона на QR-код. Телефон должен быть в той же Wi‑Fi сети. Адрес постоянный: добавьте страницу в закладки или на экран «Домой». Если адрес перестанет открываться, у ПК сменился IP — покажите этот экран снова или зафиксируйте IP для ПК в роутере. При первом включении Windows может спросить доступ в сеть — разрешите для частных сетей."
-   :"Не удалось запустить пуль: все порты в диапазоне заняты.";
+   ?"Наведите камеру телефона на QR-код. Телефон должен быть в той же Wi‑Fi сети. Адрес постоянный: добавьте страницу в закладки или на экран «Домой». В Safari на iPhone может появиться предупреждение о сертификате: нажмите «Показать подробности» → «Посетить этот веб-сайт» (это ваш собственный ПК). Если адрес перестанет открываться, у ПК сменился IP — покажите этот экран снова или зафиксируйте IP для ПК в роутере. При первом включении Windows может спросить доступ в сеть — разрешите для частных сетей."
+   :"Не удалось запустить пульт: все порты в диапазоне заняты.";
   ignoreUntil=DateTime.Now.AddMilliseconds(500);
   before=0xFFFF;
   Visibility=Visibility.Visible;

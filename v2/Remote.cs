@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -12,10 +15,13 @@ public static class Remote{
  sealed class Settings{public bool Enabled{get;set;}public int Port{get;set;}=47831;public string Token{get;set;}="";}
  const long ActiveFlags=256|512|1024|262144|524288|1048576|2097152|4194304;
  static readonly string SettingsFile=Path.Combine(Library.Root,"remote.json");
+ static readonly string CertFile=Path.Combine(Library.Root,"remote.pfx");
  static readonly HashSet<int> Allowed=new(){0,1,2,3,4,6,9,10,11,12,13,14,103,104};
+ static readonly object CertGate=new();
  static Settings settings=Load();
  static TcpListener? listener;
  static CancellationTokenSource? stop;
+ static X509Certificate2? certificate;
  static long lastNet;
  static DateTime lastNetAt=DateTime.MinValue;
  static double lastSpeed;
@@ -78,6 +84,37 @@ public static class Remote{
   }catch{}
   return "127.0.0.1";
  }
+ static X509Certificate2 Cert(){
+  lock(CertGate){
+   if(certificate!=null)return certificate;
+   try{
+    if(File.Exists(CertFile)){
+     var loaded=new X509Certificate2(CertFile,(string?)null,X509KeyStorageFlags.Exportable);
+     if(loaded.NotAfter>DateTime.Now.AddDays(30)){certificate=loaded;return loaded;}
+    }
+   }catch{}
+   using var rsa=RSA.Create(2048);
+   var machine=Environment.MachineName.ToLowerInvariant();
+   var request=new CertificateRequest("CN="+machine,rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+   var names=new SubjectAlternativeNameBuilder();
+   names.AddDnsName(machine);
+   names.AddDnsName(machine+".local");
+   names.AddDnsName("localhost");
+   try{names.AddIpAddress(IPAddress.Parse(Address()));}catch{}
+   request.CertificateExtensions.Add(names.Build());
+   request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,false));
+   request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyEncipherment,false));
+   request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},false));
+   using var created=request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1),DateTimeOffset.Now.AddDays(397));
+   var pfx=created.Export(X509ContentType.Pfx);
+   try{
+    Directory.CreateDirectory(Library.Root);
+    File.WriteAllBytes(CertFile,pfx);
+   }catch{}
+   certificate=new X509Certificate2(pfx,(string?)null,X509KeyStorageFlags.Exportable);
+   return certificate;
+  }
+ }
  public static void Start(){
   Stop();
   for(int offset=0;offset<10;offset++){
@@ -115,19 +152,34 @@ public static class Remote{
   if(bytes.Length!=4)return false;
   return bytes[0]==10||(bytes[0]==172&&bytes[1]>=16&&bytes[1]<=31)||(bytes[0]==192&&bytes[1]==168)||(bytes[0]==169&&bytes[1]==254);
  }
- static async Task Reply(NetworkStream stream,int code,string type,string body){
+ static async Task Reply(Stream stream,int code,string type,string body){
   var bytes=Encoding.UTF8.GetBytes(body);
   var head="HTTP/1.1 "+code+(code==200?" OK":" Not Found")+"\r\nContent-Type: "+type+"; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: "+bytes.Length+"\r\nConnection: close\r\n\r\n";
   var headBytes=Encoding.ASCII.GetBytes(head);
   await stream.WriteAsync(headBytes,0,headBytes.Length);
   await stream.WriteAsync(bytes,0,bytes.Length);
+  await stream.FlushAsync();
  }
  static async Task Handle(TcpClient client,CancellationToken token){
   using(client){
    try{
     if(!Local((client.Client.RemoteEndPoint as IPEndPoint)?.Address))return;
     client.SendTimeout=10000;
-    var stream=client.GetStream();
+    Stream stream=client.GetStream();
+    var peek=new byte[1];
+    using(var first=CancellationTokenSource.CreateLinkedTokenSource(token)){
+     first.CancelAfter(5000);
+     int got=await client.Client.ReceiveAsync(peek.AsMemory(),SocketFlags.Peek,first.Token);
+     if(got<=0)return;
+    }
+    if(peek[0]==0x16){
+     var secure=new SslStream(stream,false);
+     using var handshake=CancellationTokenSource.CreateLinkedTokenSource(token);
+     handshake.CancelAfter(8000);
+     var own=await Task.Run(Cert);
+     await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{ServerCertificate=own,EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13,ClientCertificateRequired=false},handshake.Token);
+     stream=secure;
+    }
     var buffer=new byte[8192];
     int total=0;
     string request="";
@@ -137,14 +189,13 @@ public static class Remote{
      int read=await stream.ReadAsync(buffer,total,buffer.Length-total,wait.Token);
      if(read<=0)break;
      total+=read;
-     if(buffer[0]==0x16)return;
      request=Encoding.ASCII.GetString(buffer,0,total);
      if(request.Contains("\r\n\r\n"))break;
     }
     var lines=request.Split("\r\n");
-    var first=lines[0].Split(' ');
-    if(first.Length<2){await Reply(stream,404,"text/plain","Not found");return;}
-    string method=first[0],target=first[1];
+    var firstLine=lines[0].Split(' ');
+    if(firstLine.Length<2){await Reply(stream,404,"text/plain","Not found");return;}
+    string method=firstLine[0],target=firstLine[1];
     bool marked=lines.Any(line=>line.StartsWith("X-Remote:",StringComparison.OrdinalIgnoreCase));
     int mark=target.IndexOf('?');
     string path=mark>=0?target.Substring(0,mark):target;
